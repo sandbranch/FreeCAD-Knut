@@ -1,9 +1,12 @@
 """Turn layout records into OCCT solids. Needs FreeCAD (Part)."""
 
+from collections import OrderedDict
+
 import FreeCAD as App
 import Part
 
 from .layout import Log, Wall
+from .notches import Cut, LogKey, key
 
 
 def _clip(solid, z, keep_above):
@@ -43,6 +46,115 @@ def log_solid(log: Log):
     return solid
 
 
-def wall_shape(wall: Wall):
-    """Compound of one solid per log. Logs overlap where they are stacked."""
-    return Part.makeCompound([log_solid(log) for log in wall.logs])
+def baked(shape):
+    """Copy with its Placement applied to the geometry.
+
+    A shape assigned to ``obj.Shape`` inside ``execute()`` loses its own
+    Placement (the object's wins), see FreeCAD-Mortise's notes.
+    """
+    s = shape.copy()
+    if not s.Placement.isIdentity():
+        m = s.Placement.toMatrix()
+        s.Placement = App.Placement()
+        s.transformShape(m, True)
+    return s
+
+
+def cut_tool(lower: Log, cut: Cut):
+    """The raw lower log over ``[s0, s1]`` along its axis.
+
+    Only the part of the lower log that can touch the upper log matters, and
+    there its raw shape is a plain cylinder (a half log's flat bottom is
+    far below), so the tool is a cylinder segment.
+    """
+    start = App.Vector(*lower.start)
+    d = (App.Vector(*lower.end) - start).normalize()
+    p0 = start + d * cut.s0
+    return Part.makeCylinder(lower.diameter / 2.0, cut.s1 - cut.s0, p0, d)
+
+
+def _cut_solid(log: Log, cuts, logs_by_key):
+    solid = log_solid(log)
+    if not cuts:
+        return solid
+    tools = [cut_tool(logs_by_key[c.lower], c) for c in cuts]
+    result = solid.cut(tools)
+    solids = result.Solids
+    if len(solids) != 1:
+        raise RuntimeError(
+            f"notching log {key(log)} produced {len(solids)} solids"
+        )
+    return solids[0]
+
+
+def _r(x):
+    return round(float(x), 6)
+
+
+def signature(log: Log, cuts, logs_by_key):
+    """Everything that shapes a notched log, with elevations relative to it.
+
+    Two logs with equal signatures are congruent up to a vertical
+    translation by the difference of their axis elevations. Most courses of
+    a wall share one signature, so a wall needs only a few booleans.
+    """
+    z = log.z
+    own = (
+        _r(log.start[0]), _r(log.start[1]), _r(log.end[0]), _r(log.end[1]),
+        _r(log.diameter),
+        None if log.bottom_cut_z is None else _r(log.bottom_cut_z - z),
+        None if log.top_cut_z is None else _r(log.top_cut_z - z),
+    )
+    tools = []
+    for c in cuts:
+        lo = logs_by_key[c.lower]
+        tools.append((
+            c.kind,
+            _r(lo.start[0]), _r(lo.start[1]), _r(lo.end[0]), _r(lo.end[1]),
+            _r(lo.z - z), _r(lo.diameter), _r(c.s0), _r(c.s1),
+        ))
+    return own, tuple(sorted(tools))
+
+
+#: Notched solids by signature, shared across walls and recomputes. Values
+#: are (solid, axis elevation it was built at). Small and bounded: a house
+#: has a handful of distinct signatures per wall.
+_CACHE: "OrderedDict[tuple, tuple]" = OrderedDict()
+_CACHE_SIZE = 512
+cache_stats = {"hits": 0, "misses": 0}
+
+
+def clear_cache():
+    _CACHE.clear()
+    cache_stats.update(hits=0, misses=0)
+
+
+def notched_log_solid(log: Log, cuts, logs_by_key, use_cache=True):
+    """Raw log solid minus every cut tool (grooves and notch cups)."""
+    if not use_cache:
+        return _cut_solid(log, cuts, logs_by_key)
+    sig = signature(log, cuts, logs_by_key)
+    hit = _CACHE.get(sig)
+    if hit is not None:
+        _CACHE.move_to_end(sig)
+        cache_stats["hits"] += 1
+        solid, z0 = hit
+        moved = solid.copy()
+        moved.translate(App.Vector(0, 0, log.z - z0))
+        return baked(moved)
+    cache_stats["misses"] += 1
+    solid = baked(_cut_solid(log, cuts, logs_by_key))
+    _CACHE[sig] = (solid, log.z)
+    while len(_CACHE) > _CACHE_SIZE:
+        _CACHE.popitem(last=False)
+    return solid
+
+
+def wall_shape(wall: Wall, plan=None, logs_by_key=None, use_cache=True):
+    """Compound of one solid per log, notched and grooved when ``plan`` is given."""
+    if plan is None:
+        return Part.makeCompound([baked(log_solid(log)) for log in wall.logs])
+    return Part.makeCompound(
+        [baked(notched_log_solid(log, plan.cuts_for(log), logs_by_key, use_cache))
+         for log in wall.logs]
+    )

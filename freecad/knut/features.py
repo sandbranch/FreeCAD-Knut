@@ -12,11 +12,16 @@ import os
 import FreeCAD as App
 import Part
 
-from . import geometry
+from . import geometry, notches
 from .layout import DEFAULT_PROJECTION_FACTOR, LayoutError, LogParams, compute_layout, rectangle
 
 PROFILE_KINDS = ["Round"]
-NOTCH_TYPES = ["None (logs overlap)"]
+#: Enumeration labels shown in the property editor -> notches.NOTCH_* codes.
+NOTCH_LABELS = {
+    "Saddle (round notch)": notches.NOTCH_SADDLE,
+    "None (logs overlap)": notches.NOTCH_NONE,
+}
+NOTCH_TYPES = list(NOTCH_LABELS)
 HEIGHT_MODES = ["LogCount", "WallHeight"]
 
 
@@ -63,16 +68,26 @@ class LogWallSet:
         _add(obj, P + "Bool", "HalfLogFirst", "Logs",
              "Wall 0 starts with a half log; walls alternate around the plan", False)
         _add(obj, P + "Bool", "AutoProjection", "Logs",
-             f"Projection past corners = {DEFAULT_PROJECTION_FACTOR} x Diameter", True)
+             "Projection past corners = ProjectionFactor x Diameter", True)
+        _add(obj, P + "Float", "ProjectionFactor", "Logs",
+             "Projection as a multiple of the diameter when AutoProjection is on "
+             f"(K3-Cottage/GOST: {DEFAULT_PROJECTION_FACTOR})", DEFAULT_PROJECTION_FACTOR)
         _add(obj, P + "Length", "Projection", "Logs",
              "Projection past corners when AutoProjection is off", 350.0)
         _add(obj, P + "Length", "BaseElevation", "Logs", "Elevation of the sill plane", 0.0)
         _add(obj, P + "Enumeration", "Profile", "Logs", "Log profile (step 3)")
         if not obj.Profile:
             obj.Profile = PROFILE_KINDS
-        _add(obj, P + "Enumeration", "NotchType", "Corners", "Corner notch type (step 2)")
-        if not obj.NotchType:
+        _add(obj, P + "Enumeration", "NotchType", "Corners",
+             "Corner notch type. Saddle: cup on the underside of the upper log, "
+             "scribed to the crossing log below")
+        current = obj.NotchType
+        if list(obj.getEnumerationsOfProperty("NotchType") or []) != NOTCH_TYPES:
             obj.NotchType = NOTCH_TYPES
+            if current in NOTCH_TYPES:
+                obj.NotchType = current
+        _add(obj, P + "Bool", "LongGroove", "Corners",
+             "Lateral groove along each log's underside, scribed to the log below", True)
         _add(obj, P + "Integer", "ActualLogCount", "Result", "Logs per wall", readonly=True)
         _add(obj, P + "Length", "ActualHeight", "Result",
              "Tallest wall top above the sill plane", readonly=True)
@@ -93,10 +108,12 @@ class LogWallSet:
 
     def execute(self, obj):
         lay = layout_for(obj)
+        plan = notch_plan_for(obj, lay)
         obj.ActualLogCount = lay.log_count
         obj.ActualHeight = lay.height
-        obj.Warnings = list(lay.warnings)
-        for w in lay.warnings:
+        warnings = list(lay.warnings) + list(plan.warnings)
+        obj.Warnings = warnings
+        for w in warnings:
             App.Console.PrintWarning(f"{obj.Label}: {w}\n")
         pts = plan_points(obj)
         z = obj.BaseElevation.Value
@@ -132,6 +149,7 @@ def params_for(obj):
         wall_height=obj.WallHeight.Value if by_height else None,
         half_log_first=bool(obj.HalfLogFirst),
         projection=None if obj.AutoProjection else obj.Projection.Value,
+        projection_factor=float(obj.ProjectionFactor),
         base=obj.BaseElevation.Value,
         profile_kind=obj.Profile.lower(),
     )
@@ -139,6 +157,15 @@ def params_for(obj):
 
 def layout_for(obj):
     return compute_layout(plan_points(obj), params_for(obj), closed=plan_closed(obj))
+
+
+def notch_code(obj):
+    return NOTCH_LABELS.get(obj.NotchType, notches.NOTCH_NONE)
+
+
+def notch_plan_for(obj, lay=None):
+    lay = lay or layout_for(obj)
+    return notches.plan_notches(lay, notch_code(obj), long_groove=bool(obj.LongGroove))
 
 
 # --------------------------------------------------------------------------
@@ -198,7 +225,9 @@ class LogWall:
         obj.NumberOfLogs = len(wall.logs)
         obj.AxisLength = wall.axis_length
         obj.LogLength = wall.logs[0].length if wall.logs else 0.0
-        obj.Shape = geometry.wall_shape(wall)
+        plan = notch_plan_for(obj.WallSet, lay)
+        by_key = {notches.key(lg): lg for lg in lay.logs}
+        obj.Shape = geometry.wall_shape(wall, plan, by_key)
 
 
 # --------------------------------------------------------------------------

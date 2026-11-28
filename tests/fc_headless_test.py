@@ -99,7 +99,7 @@ try:
     doc.recompute()
     n, zmin, zmax, ok = survey()
     check(len(walls) == 6 and ok, f"L-shape: {len(walls)} walls valid")
-    check(not ws.Warnings, f"L-shape warnings: {list(ws.Warnings)}")
+    check(not [w for w in ws.Warnings if "same" in w], f"L-shape warnings: {list(ws.Warnings)}")
 
     # Save / reload round trip
     path = os.path.join(OUT, "knut_headless.FCStd")

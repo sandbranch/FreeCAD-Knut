@@ -15,8 +15,13 @@ timeout 300 $CAP flatpak run --command=FreeCADCmd org.freecad.FreeCAD \
 cat tests/out/fc_headless_test.txt
 grep -q KNUT_HEADLESS_OK tests/out/fc_headless_test.txt || status=1
 
+timeout 900 $CAP flatpak run --command=FreeCADCmd org.freecad.FreeCAD \
+    tests/fc_notch_test.py >/dev/null 2>&1
+cat tests/out/fc_notch_test.txt
+grep -q KNUT_NOTCH_OK tests/out/fc_notch_test.txt || status=1
+
 timeout 300 xvfb-run -a -s "-screen 0 1920x1200x24" $CAP flatpak run \
-    org.freecad.FreeCAD tests/fc_gui_screenshot.py >/dev/null 2>&1
+    --socket=x11 --env=QT_QPA_PLATFORM=xcb org.freecad.FreeCAD tests/fc_gui_screenshot.py >/dev/null 2>&1
 cat tests/out/fc_gui_screenshot.txt
 grep -q KNUT_GUI_OK tests/out/fc_gui_screenshot.txt || status=1
 

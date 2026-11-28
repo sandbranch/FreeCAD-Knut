@@ -1,0 +1,204 @@
+"""Tests for the notch planner (no FreeCAD needed)."""
+
+import math
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from freecad.knut import notches as N  # noqa: E402
+from freecad.knut.layout import LogParams, compute_layout, rectangle  # noqa: E402
+
+D, H = 250.0, 220.0
+
+
+def lay_rect(**kw):
+    kw.setdefault("log_count", 4)
+    return compute_layout(rectangle(6000, 4000), LogParams(diameter=D, course_height=H, **kw))
+
+
+def test_groove_width_is_chord_of_two_circles():
+    # Circles of radius R, centres H apart: chord half width sqrt(R^2 - (H/2)^2).
+    R = D / 2
+    assert N.groove_width(D, H) == pytest.approx(2 * math.sqrt(R * R - (H / 2) ** 2))
+    assert N.groove_width(D, H) == pytest.approx(math.sqrt(D * D - H * H))
+    assert N.groove_depth(D, H) == pytest.approx(30.0)
+    assert N.groove_width(D, D) == 0.0 and N.groove_depth(D, 260) == 0.0
+
+
+def test_ilba_groove_limit_course_height():
+    hmin = N.max_course_height_gap(D)
+    assert N.groove_width(D, hmin) == pytest.approx(3 / 8 * D)
+    assert 231 < hmin < 232
+
+
+def test_saddle_depth_matches_k3_formula():
+    # K3-Cottage: total notch depth = Height - HRow/2 (all of it on the bottom when hUp = 0)
+    assert N.saddle_depth(D, H) == pytest.approx(D - H / 2)
+
+
+def test_notch_half_extent():
+    assert N.notch_half_extent(D, D, 90) == pytest.approx(D / 2)
+    assert N.notch_half_extent(D, D, -90) == pytest.approx(D / 2)
+    # 60 degrees: R/sin60 + R*cot60 = R*(1+cos60)/sin60 = R*sqrt(3)
+    assert N.notch_half_extent(D, D, 60) == pytest.approx(D / 2 * math.sqrt(3))
+    assert N.notch_half_extent(D, D, 120) == pytest.approx(D / 2 * math.sqrt(3))
+
+
+def test_rectangle_cut_counts():
+    n = 4
+    lay = lay_rect(log_count=n)
+    plan = N.plan_notches(lay)
+    grooves = [c for c in plan.all_cuts if c.kind == "groove"]
+    saddles = [c for c in plan.all_cuts if c.kind == "saddle"]
+    # n-1 grooves per wall
+    assert len(grooves) == 4 * (n - 1)
+    # each corner column has 2n logs alternating walls: 2n-1 crossings
+    assert len(saddles) == 4 * (2 * n - 1)
+    assert all(c.notch == "saddle" for c in lay.corners)
+
+
+def test_upper_is_always_higher_and_column_is_alternating():
+    lay = lay_rect(log_count=3)
+    by_key = {N.key(lg): lg for lg in lay.logs}
+    plan = N.plan_notches(lay)
+    for c in plan.all_cuts:
+        up, lo = by_key[c.upper], by_key[c.lower]
+        assert up.z > lo.z
+        if c.kind == "saddle":
+            assert up.z - lo.z == pytest.approx(H / 2)
+            assert up.wall != lo.wall
+        else:
+            assert up.z - lo.z == pytest.approx(H)
+            assert up.wall == lo.wall
+
+
+def test_half_log_and_bottom_whole_log_get_no_groove():
+    lay = lay_rect(log_count=3)
+    plan = N.plan_notches(lay)
+    for w in lay.walls:
+        bottom = w.logs[0]
+        assert not [c for c in plan.cuts_for(bottom) if c.kind == "groove"]
+    # The half log (lowest in its corner columns) gets nothing at all.
+    half = lay.walls[1].logs[0]
+    assert half.bottom_cut_z is not None and plan.cuts_for(half) == []
+    # The whole bottom log of wall 0 is cupped over both half logs.
+    w0 = plan.cuts_for(lay.walls[0].logs[0])
+    assert sorted(c.corner for c in w0) == [0, 1]
+
+
+def test_top_log_is_cupped_over_top_of_half_start_wall():
+    n = 5
+    lay = lay_rect(log_count=n)
+    plan = N.plan_notches(lay)
+    top = lay.walls[0].logs[-1]
+    cups = [c for c in plan.cuts_for(top) if c.kind == "saddle"]
+    assert sorted(c.lower for c in cups) == [(1, n - 1), (3, n - 1)]
+    # The top log is never a tool: nothing sits on it.
+    for c in plan.all_cuts:
+        assert c.lower != (0, n - 1)
+
+
+def test_saddle_tool_span_covers_footprint_and_stays_on_the_log():
+    lay = lay_rect(log_count=2)
+    by_key = {N.key(lg): lg for lg in lay.logs}
+    plan = N.plan_notches(lay)
+    for c in plan.all_cuts:
+        lo = by_key[c.lower]
+        if c.kind == "groove":
+            assert c.s0 < 0 and c.s1 > lo.length
+            continue
+        assert 0 <= c.s0 < c.s1 <= lo.length
+        corner = lay.corners[c.corner]
+        sc = N._axis_param(lo, corner.point)
+        assert c.s0 <= sc - D / 2 and c.s1 >= sc + D / 2
+
+
+def test_notch_none_has_only_grooves():
+    lay = lay_rect()
+    plan = N.plan_notches(lay, N.NOTCH_NONE)
+    assert {c.kind for c in plan.all_cuts} == {"groove"}
+    plan = N.plan_notches(lay, N.NOTCH_NONE, long_groove=False)
+    assert plan.all_cuts == []
+    with pytest.raises(ValueError):
+        N.plan_notches(lay, "dovetail-ish")
+
+
+def test_groove_width_warning():
+    plan = N.plan_notches(lay_rect())  # H = 220 < 231.8
+    assert any("3/8 D" in w for w in plan.warnings)
+    lay = compute_layout(rectangle(6000, 4000),
+                         LogParams(diameter=D, course_height=235, log_count=3))
+    assert not any("3/8 D" in w for w in N.plan_notches(lay).warnings)
+
+
+def test_projection_warning_below_ilba():
+    # Default 1.4 D = 350; extension past notch edge = 350 - 125 = 225 < 230
+    plan = N.plan_notches(lay_rect())
+    assert sum("ILBA's minimum" in w for w in plan.warnings) == 4
+    plan = N.plan_notches(lay_rect(projection_factor=1.5))  # 375 - 125 = 250
+    assert not any("ILBA's minimum" in w for w in plan.warnings)
+    plan = N.plan_notches(lay_rect(projection=400))
+    assert not any("ILBA's minimum" in w for w in plan.warnings)
+    # No notches, no notch-edge warning
+    plan = N.plan_notches(lay_rect(), N.NOTCH_NONE)
+    assert not any("ILBA's minimum" in w for w in plan.warnings)
+
+
+def test_same_elevation_corner_is_reported_not_notched():
+    tri = [(0, 0), (5000, 0), (2500, 4000)]
+    lay = compute_layout(tri, LogParams(diameter=D, course_height=H, log_count=3))
+    plan = N.plan_notches(lay)
+    assert any("same elevation" in w for w in plan.warnings)
+    bad = [c for c in lay.corners
+           if lay.walls[c.wall_in].half_log_start == lay.walls[c.wall_out].half_log_start]
+    assert len(bad) == 1
+    by_key = {N.key(lg): lg for lg in lay.logs}
+    for c in plan.all_cuts:
+        if c.corner == bad[0].index:
+            assert by_key[c.upper].z != by_key[c.lower].z
+
+
+def test_non_orthogonal_plan_60_120():
+    # Parallelogram with 60 and 120 degree corners.
+    a, b = 6000.0, 4000.0
+    pts = [(0, 0), (a, 0), (a + b * 0.5, b * math.sqrt(3) / 2), (b * 0.5, b * math.sqrt(3) / 2)]
+    lay = compute_layout(pts, LogParams(diameter=D, course_height=H, log_count=3,
+                                        projection=600))
+    angles = sorted(round(abs(c.angle_deg)) for c in lay.corners)
+    assert angles == [60, 60, 120, 120]
+    plan = N.plan_notches(lay)
+    by_key = {N.key(lg): lg for lg in lay.logs}
+    saddles = [c for c in plan.all_cuts if c.kind == "saddle"]
+    assert len(saddles) == 4 * 5
+    reach = D / 2 * math.sqrt(3)
+    for c in saddles:
+        lo = by_key[c.lower]
+        sc = N._axis_param(lo, lay.corners[c.corner].point)
+        assert c.s0 <= sc - reach + 1e-6 and c.s1 >= sc + reach - 1e-6
+    # 600 - 125*sqrt(3) = 383 > 230: no extension warning
+    assert not any("ILBA's minimum" in w for w in plan.warnings)
+
+
+def test_notches_core_does_not_import_freecad():
+    src = open(N.__file__).read()
+    assert "import FreeCAD" not in src and "import Part" not in src
+
+
+def test_ilba_groove_depth_and_uncut_checks():
+    # Defaults: depth 30 <= 62.5, uncut H/2 = 110 >= 83: no such warnings.
+    plan = N.plan_notches(lay_rect())
+    assert not any("1/4 D" in w or "1/3 D" in w for w in plan.warnings)
+    assert N.saddle_uncut(D, H) == pytest.approx(H / 2)
+    # Deep groove and shallow course: D 250, H 150 -> depth 100 > 62.5,
+    # uncut 75 < 83.3
+    lay = compute_layout(rectangle(6000, 4000),
+                         LogParams(diameter=D, course_height=150, log_count=3))
+    ws = N.plan_notches(lay).warnings
+    assert any("1/4 D" in w for w in ws) and any("1/3 D" in w for w in ws)
+    # Very shallow groove: H close to D -> narrower than 63 mm
+    lay = compute_layout(rectangle(6000, 4000),
+                         LogParams(diameter=D, course_height=245, log_count=3))
+    assert any("below ILBA's minimum of 63" in w for w in N.plan_notches(lay).warnings)

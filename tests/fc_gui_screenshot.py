@@ -74,6 +74,32 @@ def shoot():
             view.fitAll()
         view.saveImage(os.path.join(OUT, "knut_view2.png"), 1600, 1000, "White")
         log("saved knut_view2.png")
+
+        from pivy import coin
+
+        def look(name, target, eye, height, w=1600, h=1000):
+            cam = view.getCameraNode()
+            cam.position.setValue(coin.SbVec3f(*eye))
+            cam.pointAt(coin.SbVec3f(*target), coin.SbVec3f(0, 0, 1))
+            cam.height.setValue(height)
+            for _ in range(3):
+                Gui.updateGui()
+            view.saveImage(os.path.join(OUT, name), w, h, "White")
+            log("saved", name)
+
+        # Close-up of the corner at (6000, 0), from outside and slightly above.
+        look("knut_corner.png", (6000, 0, 900), (6000 + 6000, -6000, 4500), 2200)
+        # One log on its own seen from below: wall 0, course 3 (cups at both
+        # ends, groove along the underside). Hide everything else.
+        for o in doc.Objects:
+            o.ViewObject.Visibility = False
+        lg = walls[0].Shape.Solids[3]
+        part = doc.addObject("Part::Feature", "OneLog")
+        part.Shape = lg
+        part.ViewObject.ShapeColor = (0.76, 0.56, 0.33)
+        doc.recompute()
+        z = lg.BoundBox.ZMin
+        look("knut_log_underside.png", (5600, 0, z), (5600 + 3000, -2500, z - 3500), 1300)
         log("KNUT_GUI_OK")
     except Exception:
         log("EXCEPTION")

@@ -1,12 +1,16 @@
 # Knut
 
 A FreeCAD workbench for stacked log construction (Swedish: *knut*, the
-corner joint of a log building). The goal is automatic corner notches; this
-first version generates the stacked log walls the notches will be cut into.
+corner joint of a log building). It generates stacked round-log walls from a
+floor plan and cuts the corner notches and lateral grooves automatically.
 
 ![6 x 4 m log wall set, 12 logs per wall](docs/images/knut_iso.png)
 
-## What it does today (step 1)
+![Corner close-up: saddle notches](docs/images/knut_corner.png)
+
+![One log from below: cups at the corners, lateral groove along the underside](docs/images/knut_log_underside.png)
+
+## What it does today
 
 * **Log walls** command: select a wire or sketch (closed or open), or select
   nothing to get a 6 x 4 m rectangle. It creates a `LogWallSet` holding the
@@ -18,11 +22,42 @@ first version generates the stacked log walls the notches will be cut into.
 * Walls meeting at a corner start half a course apart: every other wall
   begins with a half log (a log cut flat at the sill plane), so the logs of
   neighbouring walls cross over one another at the corners.
-* Logs run past each corner by a projection, by default 1.4 x the diameter
-  (the value K3-Cottage quotes as recommended by GOST).
+* Logs run past each corner by a projection, by default `ProjectionFactor`
+  = 1.4 x the diameter (the value K3-Cottage quotes as recommended by GOST),
+  or a fixed `Projection` with `AutoProjection` off.
+* **Corner notches** (`NotchType`): *Saddle (round notch)* cuts a cup in the
+  underside of each upper log, scribed exactly to the crossing log below,
+  whose top stays round. A downward cup cannot hold water. *None* leaves
+  the logs overlapping as in step 1.
+* **Lateral groove** (`LongGroove`): each log is grooved along its underside
+  to the shape of the log below, so courses sit exactly `CourseHeight`
+  apart. For equal round logs the groove is `D - H` deep and
+  `sqrt(D^2 - H^2)` wide.
+* After notching no two logs intersect (checked: zero common volume between
+  every pair, crossing logs at corners and stacked logs alike, also on a
+  60/120 degree plan), and every notched pair is in contact.
+* Non-blocking warnings in the wall set's `Warnings` property when the
+  geometry falls outside the ILBA Log Building Standards (2000): groove
+  wider than 3/8 D or narrower than 63 mm, groove deeper than D/4, less than
+  D/3 left uncut at the notch, or log extension under 230 mm past the notch
+  edge. The defaults (D 250, H 220, projection 1.4 D) trigger two of these:
+  the groove is 119 mm wide (limit 94 mm; H of at least 232 mm fixes it) and
+  the extension is 225 mm. The defaults are left as they were on purpose.
 
-Not yet: corner notches (crossing logs simply overlap for now), log
-profiles other than round, openings, taper, settling.
+Not yet: other notch types (Nordic double-notched *knut* / *laft*, dovetail,
+Norwegian lock), notch relief (ILBA's concave notch profile), log profiles
+other than round, openings, taper, settling.
+
+### How notching works
+
+Every cut removes the *uncut* shape of the lower log of an overlapping pair
+from the upper log, never the reverse. Each finished log is then its raw
+shape minus every lower log it overlaps, so no finished pair can intersect.
+One rule gives both the corner cups and the long grooves. Saddle tools are
+only the part of the crossing log near the corner. Logs with the same cuts
+relative to their own elevation (most courses of a wall) are built once and
+translated: a 48 log house needs 8 booleans, and a full rebuild takes about
+2 s instead of 15.6 s.
 
 ## Terms
 
@@ -33,6 +68,8 @@ profiles other than round, openings, taper, settling.
 | Course height | Vertical distance between log axes in one wall, `H` (K3-Cottage `HRow`). Less than `D` in a scribe-fit wall, where each log is grooved to sit down over the one below |
 | Half log | The bottom log of a wall that starts half a course lower, cut flat at the sill plane |
 | Projection | How far a log runs past the corner axis crossing |
+| Saddle / round notch | Cup in the underside of the upper log at a corner, fitting over the crossing log below. Depth `D - H/2` (K3-Cottage: `Height - HRow/2`, all cut on the bottom when `hUp = 0`) |
+| Lateral (long) groove | Groove along a log's underside, scribed to the log below |
 
 Wall height is `D + (N - 1) * H` for walls starting with a whole log, and
 half a course less for walls starting with a half log.
@@ -64,7 +101,7 @@ App.ActiveDocument.recompute()
 
 ```sh
 python3 -m pytest tests          # layout core, no FreeCAD needed
-tests/run_freecad_tests.sh       # headless FreeCAD + offscreen screenshot
+tests/run_freecad_tests.sh       # headless FreeCAD (walls, notches) + xvfb screenshots
 ```
 
 ## Sources
@@ -88,6 +125,39 @@ tests/run_freecad_tests.sh       # headless FreeCAD + offscreen screenshot
 * Vertex BD log wall documentation: separate "log height" and "log net
   height"; "the bottom log of a wall may be a half log"; corner length.
   https://docs.vertex.fi/bd2024en/html/bd/log/log_main/log2a.html
+
+* K3-Cottage User Guide v7.2, "Profiles" and "Marking Notches": upper
+  notch depth `hUp` ("if hUp = 0, the notch should be cut fully on the
+  bottom"; total `Height - HRow/2`), "notch by shape", the list of joint
+  types (insert, dovetail, lock, inclined trimming, root tongue).
+* ILBA, *2000 Log Building Standards, Section A* (third party copy above):
+  2.D.3 groove at least 6.3 cm wide; 2.D.4 at most 3/8 D; 2.D.6 depth at
+  most 1/4 D; 3.A notches "self-draining"; 3.B.1 notches concave across,
+  15 to 35 mm; 3.B.4 at least 1/3 of the diameter left uncut at a notch;
+  3.B.5 dovetails exempt; 2.E.2 extensions at least 23 cm "measured from
+  the edge of the notch to the end of the log overhang".
+* ILBA glossary: "Round Notch: A notch in which the profile of the log
+  exhibits the shape of a partial circle on the underside"; "Saddle Notch:
+  Notch that is triangular in profile" (the lower log hewn to a ridge).
+  https://cdn.shopify.com/s/files/1/0299/8488/2747/files/ilba-glossary-logbuilding-terms.pdf
+* A. Björk, *Timmerknuten: ett grundrecept*, BA thesis, University of
+  Gothenburg 2021, https://gupea.ub.gu.se/handle/2077/73949 : the Swedish
+  knut has an upper and a lower *hak* around a hexagonal neck, the same for
+  round and hewn logs; worked example D 220 mm, widths 90 and 140 mm, each
+  log sinking D/2. Candidate for a second notch type.
+* Kulturhistorisk museum (UiO), Nomina Rerum Mediaevalium, *Laftehals*:
+  Norwegian/Swedish/Finnish names for the neck types (rundknut, 5- and
+  6-sided necks, laxknut = dovetail).
+  https://khm.uio.no/forskning/digitalt-feltmuseum/litteratur/nomina-rerum-mediaevalium/Laftehals.pdf
+* GOST 30974-2002 (Russian corner joints, recommended): types "v chashku",
+  "v oblo" (with lock groove), "v lapu" (no projection), root tenon.
+  https://best-stroy.ru/storage/docs/pdf/gost-30974-2002.pdf
+* A. Pestka, P. Kłosowski, M. Krajewski, *Research on traditional corner
+  carpentry joints of log walls*, Construction and Building Materials 484
+  (2025) 141585, doi:10.1016/j.conbuildmat.2025.141585: in 1:2 scale tests
+  on hewn pine corners, dovetail stiffness was "at least four times lower"
+  than saddle notch (with projections), ultimate load about two times
+  lower. Read from the abstract only.
 
 ## License
 

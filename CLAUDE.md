@@ -31,7 +31,7 @@ A workbench to help with stacked log house construction, specifically generating
 - Every wall gets the same log count `N`, so whole-start walls top out at `D + (N-1)H` and half-start walls `H/2` lower. `WallHeight` mode picks the largest `N` whose tallest wall fits.
 - Half-log starts alternate around the plan (`HalfLogFirst` flips parity). A closed plan with an odd number of walls necessarily has one corner where both walls share a parity: reported as a warning in `Warnings`, not an error. `LogParams.half_log_walls` allows explicit choice in the core (not yet exposed as a property).
 - Projection past corners defaults to 1.4 x D (K3: "recommended by ... GOST"); free ends of open plans get no projection.
-- **Known simplification:** logs in one wall overlap vertically by `D - H` (no lateral groove yet), and crossing logs overlap at corners (no notch yet). Each log solid is valid on its own; the wall shape is a compound, not a fused solid.
+- **Known simplification (step 1, fixed in step 2):** logs in one wall overlapped vertically by `D - H` and crossing logs overlapped at corners. Each log solid is valid on its own; the wall shape is a compound, not a fused solid.
 - Visible cosmetic: a thin dark line runs along the top of two walls in the screenshot. It persists with the plan wire hidden, so it is most likely the cylinder seam edge; not checked further.
 
 **Architecture decisions:**
@@ -59,3 +59,38 @@ A workbench to help with stacked log house construction, specifically generating
 - Non-orthogonal corners: layout handles any angle, but notches will need the angle (`Corner.angle_deg` is there).
 - T-junctions (interior walls) and openings are out of the current plan model (single polyline).
 - License: LICENSE/package.xml copy FreeCAD-PushPull's LGPL-2.1-or-later; confirm.
+
+### Step 2 done (2026-11-28): automatic saddle notch + lateral groove (round logs)
+
+**Code:**
+- `notches.py` (pure Python): `plan_notches(layout, notch_type, long_groove)` returns a `NotchPlan` of `Cut(kind, upper, lower, s0, s1, corner)` per log plus ILBA warnings. Helpers: `groove_width = sqrt(D^2 - H^2)`, `groove_depth = D - H`, `saddle_depth = D - H/2` (= K3's `Height - HRow/2`), `saddle_uncut = H/2`, `notch_half_extent` (crossing footprint along the axis at any angle: `R_c/sin a + R_s|cot a|`), `extension_past_notch`. 16 pytest tests in `tests/test_notches.py` (31 total).
+- `geometry.py`: `cut_tool` (cylinder segment of the lower raw log over `[s0, s1]`), `notched_log_solid` (one multi-tool `cut`), `signature` + `_CACHE` (see performance), `baked()` on everything assigned in `execute()`.
+- `features.py`: `NotchType` enum = "Saddle (round notch)" (default) / "None (logs overlap)", mapped via `NOTCH_LABELS`; enum list is re-set on restore if it changed. New `LongGroove` (bool, default on) and `ProjectionFactor` (float, default 1.4, used when `AutoProjection`). Plan warnings are merged into `Warnings`.
+
+**The one rule:** each cut subtracts the *raw* lower log from the upper log, never the reverse. Final(upper) is inside raw(upper) minus raw(lower), and final(lower) is inside raw(lower), so no pair can intersect. Grooves (same wall, one course apart, overlap `D - H`) and cups (crossing logs at a corner, `H/2` apart, overlap `D - H/2`) are the same operation. Same-elevation crossings (odd closed plan) are skipped with a warning. Half log at the bottom: never cut (nothing below it). Bottom whole log: cups only, no groove (sits on the sill). Top log: cups + groove, never a tool. Over/under comes from axis elevation, not from Corner order.
+
+**Fit checks (non-blocking warnings, ILBA 2000):** groove width > 3/8 D (2.D.4) or < 63 mm (2.D.3), groove depth > D/4 (2.D.6), uncut at notch < D/3 (3.B.4), extension past the farthest notch edge < 230 mm (2.E.2). Defaults D 250 / H 220 / 1.4 D fail two: groove 119 mm wide (limit 94; H >= 232 fixes it) and extension 225 mm. Defaults deliberately unchanged: David's call.
+
+**Performance (measured, 6 x 4 m, 48 logs):** a cylinder/cylinder cut costs ~0.15 s in OCCT regardless of log length or seam placement (tested); no Python-exposed parallel/glue option. Grooves are cheap (~3 ms). Uncached, notching took 15.6 s. Logs whose cuts are identical relative to their own elevation are congruent up to a Z translation, so `notched_log_solid` caches by that signature (bounded LRU, 512) and translates: 8 booleans for 48 logs, full rebuild 1.9 s; cost now scales with walls x distinct course types, not log count. Pairwise interference check in the test takes ~20 s (136 bbox-overlapping pairs).
+
+**Verification:**
+- `python3 -m pytest tests`: 31 passed.
+- `tests/fc_notch_test.py` (FreeCAD 1.1.4 headless, `KNUT_NOTCH_OK`): positive control without notches overlaps 1.1 m^3 over 136 pairs; with saddle + groove 0.0000 mm^3 over all 136 overlapping pairs, every cut pair in contact (max gap 3e-13 mm), all 48 logs valid single-shell solids; point probes (cup hollow up to `D - H/2`, wood above, bottom log ungrooved, course 1 grooved, tops whole); warnings present; edit D 300 / H 280 / N 6 / factor 1.8, recompute: valid, zero interference, no warnings; save/reopen keeps NotchType, edit + recompute clean; 60/120 degree parallelogram: zero interference over 88 pairs.
+- `fc_headless_test.py` still passes (L-shape check now ignores ILBA warnings). GUI: `knut_iso.png`, `knut_corner.png` (corner close-up), `knut_log_underside.png` (one log from below showing both cups and the groove), all looked at; copies in `docs/images/`.
+- Flatpak FreeCAD has a private `/tmp`: scripts must live under the repo (e.g. `tests/out/`), not in the scratchpad.
+
+**Research findings (sources in README):**
+- Underside-only cup over a round lower log = ILBA "round notch" ("partial circle on the underside"); ILBA "saddle notch" is triangular (lower log hewn to a ridge). ILBA 3.A requires notches to be self-draining, but no clause says "underside" explicitly.
+- Traditional Nordic rundknut/laft cuts **both** faces: an upper and a lower *hak* around a polygonal (usually hexagonal) neck (*knuthals* / *laftehals*); Björk 2021 gives one dimensioned example (D 220: widths 90 / 140 mm, sink D/2). "Novhals" is not a real term (no hits). So the built type is the North American round notch / K3 `hUp = 0`, not the Nordic knut.
+- ILBA 3.B.1 wants notches concave across (15 to 35 mm relief so they bear on the scribed edges) and 3.B.3 a compression gap at the top of the notch; the model's cup is an exact scribe (full contact). Not modelled.
+- "Saddle ~4x stiffer than dovetail": confirmed in substance by Pestka, Kłosowski, Krajewski 2025 (Constr. Build. Mater. 484, 141585), but for 1:2 scale **hewn** pine corners: dovetail (no projection) stiffness "at least four times lower" than saddle notch (with projection), ultimate load ~2x. Read from the abstract only.
+- Norwegian lock (ru: "норвежский замок"): wedge-shaped notch on two-side-flattened logs plus hidden tongue; no dimensions found. "Warm corner" has no standard definition (GOST 30974-2002 lists root tenon "ВК" and dowelled butt joints; "warm corner" seems commercial).
+
+**Not built (step 2 part 3):** no second notch type. The only clearly dimensioned round-log candidate is Björk's double-hak hexagonal-neck knut, from one thesis with one worked example; the same raw-tool rule extends to it (tool = lower log with its neck shaping applied, final = raw minus own neck shaping minus lower tools), so it slots in as a new `NOTCH_*` code plus a tool builder.
+
+**Open questions:**
+- Defaults: H 220 for D 250 breaks ILBA's groove width limit; projection 1.4 D gives 225 mm < 230 mm. Change defaults (e.g. H = 0.93 D, projection `D/2 + 230`) or keep K3/GOST? David's call.
+- Notch relief/compression gap (ILBA 3.B.1/3.B.3) and settling: model as an allowance parameter (K3 has prHEIGHT/prDepth allowances)?
+- K3's `hUp` (split the notch between the top of the lower log and the bottom of the upper) as a parameter, which also covers the Nordic double hak in a simple form.
+- Extension warning uses the farthest notch edge (at the log side) for skewed corners; ILBA does not say which edge.
+- The groove seam: the tool cylinder's seam edge shows as a line in the middle of the groove (cosmetic).

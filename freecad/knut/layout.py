@@ -20,9 +20,9 @@ Conventions (millimetres, Z up):
 * Every wall gets the same number of logs. Walls that start with a half log
   end half a course lower than the walls that start with a whole log.
 
-Steps 2 and 3 of the plan (notch types, swappable profiles) are reserved in
-the data model (``Corner.notch``, ``LogParams.profile``) but not built: for
-now crossing logs simply overlap at the corners.
+Corner notches and lateral grooves are planned in ``notches.py`` from these
+records (``Corner.notch`` holds the chosen type); profiles other than round
+(``LogParams.profile``) are reserved for step 3.
 """
 
 from __future__ import annotations
@@ -86,6 +86,8 @@ class LogParams:
     #: How far logs run past a corner axis crossing. ``None`` means
     #: ``DEFAULT_PROJECTION_FACTOR * diameter``.
     projection: Optional[float] = None
+    #: Multiple of the diameter used when ``projection`` is None.
+    projection_factor: float = DEFAULT_PROJECTION_FACTOR
     base: float = 0.0
     #: Reserved for step 3. Only "round" exists today.
     profile_kind: str = "round"
@@ -99,7 +101,7 @@ class LogParams:
     @property
     def effective_projection(self) -> float:
         if self.projection is None:
-            return DEFAULT_PROJECTION_FACTOR * self.diameter
+            return self.projection_factor * self.diameter
         return self.projection
 
 
@@ -112,7 +114,7 @@ class Corner:
     wall_in: int  # wall whose end is at this point
     wall_out: int  # wall whose start is at this point
     angle_deg: float  # turn angle between the wall directions
-    #: Reserved for step 2 (round/saddle notch, dovetail, ...).
+    #: Notch type, filled in by ``notches.plan_notches``.
     notch: str = "none"
 
 
