@@ -66,4 +66,6 @@ def test_sliver_warning_exact():
     lg = lt.walls[0].logs[3]
     top = lg.top - 20  # leaves a 20 mm sliver on top of log 3
     plan = N.plan_notches(lt, openings=[N.Opening(0, 2000, 900, 0, top)])
-    assert any("keeps only 20 mm above" in w for w in plan.warnings)
+    assert any("keep only 20 mm above" in w for w in plan.warnings)
+    b = [r for r in plan.removals[(0, 3)] if isinstance(r, N.BoxCut)][0]
+    assert b.v1 > lg.top - lg.z  # cut through (K3 minimum residue)

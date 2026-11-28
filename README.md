@@ -92,6 +92,36 @@ floor plan and cuts the corner notches and lateral grooves automatically.
   to the shape of the log below, so courses sit exactly `CourseHeight`
   apart. For equal round logs the groove is `D - H` deep and
   `sqrt(D^2 - H^2)` wide.
+* **Openings** (command *Opening*, or `features.make_opening(ws, wall,
+  offset, width, sill, height, kind, slot_width, slot_depth)`): doors,
+  windows and plain openings, one document object each, listed in the wall
+  set's `Openings`. `Offset` runs along the wall axis from its start
+  corner, `SillHeight` from the base plane. The opening is sawn through
+  every log in its height range; logs end either side of it, each piece a
+  separate solid. A log the opening would leave thinner than 40 mm is cut
+  through instead (K3-Cottage's "minimum residue of sawcut") with a
+  warning: put sills and heads on course lines. `SlotWidth` /
+  `SlotDepth` cut a vertical slot into every log end at both jambs for a
+  spline or jamb post the logs can settle along (ILBA 5.D: "Both sides of
+  each opening shall be keyed vertically"; Gott: "spline notches ... 1-1/2
+  inches wide and 4 inches deep"; Norwegian *beitski*, Swedish *gåt*; K3's
+  "mounting bar" in a "Notch" at a straight log end). The spline itself and
+  the settling space ILBA 5.A requires above the frame are not modelled:
+  include the settling space in `Height`. Grooves and corner notches are
+  cut along whole logs first, as in the shop, so the header over a door
+  keeps its groove. Warns when an opening is closer than ILBA 5.F's
+  25.4 cm + D/2 to an intersecting wall's centreline.
+* **Interior walls and T-junctions** (`InteriorWalls`: pairs of points,
+  start and end): an end on another wall's axis makes a T-junction. The
+  interior wall starts half a course off the wall it meets, so their logs
+  cross and the current `NotchType` cuts the joint (a dovetail falls back to
+  by-shape there). `TeeJoint` *Through*: the interior logs run through and
+  project outside like a corner (the Nordic way, with knut heads on the
+  outer wall). *Blind*: they stop at the other wall's axis, a blind notch
+  (ILBA 3.C: "one log does not cross over or beyond the other"; K3-Cottage's
+  "blind saddle notch"). Interior walls may end on other interior walls.
+  After adding one, run *Sync walls with plan* (no objects are created
+  during recompute).
 * After notching no two logs intersect (checked: zero common volume between
   every pair, crossing logs at corners and stacked logs alike, also on a
   60/120 degree plan), and every notched pair is in contact.
@@ -110,6 +140,16 @@ floor plan and cuts the corner notches and lateral grooves automatically.
 ![Full dovetail: corner column pulled apart](docs/images/knut_dovetail_exploded.png)
 
 ![Half dovetail: corner column pulled apart](docs/images/knut_halfdovetail_exploded.png)
+
+![Door with jamb slots and a window](docs/images/knut_openings_iso.png)
+
+![Door close-up: logs end at the jambs, header log above](docs/images/knut_openings_door.png)
+
+![Interior walls: two T-junctions on the outer walls and one on an interior wall](docs/images/knut_tees_iso.png)
+
+![T-junction, through: interior logs project outside](docs/images/knut_tees_junction.png)
+
+![T-junction, blind: the outer face stays plain](docs/images/knut_teesblind_junction.png)
 
 ![Nordic knut corner](docs/images/knut_nordic_corner.png)
 
@@ -269,6 +309,29 @@ FUSE), with the screenshot tests under xvfb.
   resembling a dove's spread tail"; "Half Dovetail Notch: Log end where one
   side only is sloped". ILBA 2000, 2.E.2 and 3.B.5 exempt dovetails from
   the extension and uncut rules.
+* ILBA, *2000 Log Building Standards* (third party copy above): 3.C "A
+  blind-notch shall resist the separation of the two log members it joins,
+  or shall have mechanical fasteners" (commentary: "A blind notch is a log
+  joint in which one log does not cross over or beyond the other log"; a
+  dovetail or half dovetail on the blind notch is the first recommended
+  method); 5.A "Settling space shall be provided for all doors and
+  windows" (6 %, 3/4 in per foot of wall height, for green logs); 5.D
+  "Both sides of each opening shall be keyed vertically"; 5.F openings at
+  least 10 in plus half the log diameter from an intersecting wall's
+  centreline.
+* K3-Cottage User Guide v7.2, "Adding Openings" (pp. 111 to 117): shift
+  from a wall reference point and threshold height; sawcuts when the
+  opening is not a whole number of courses, "Minimum residue of sawcut"
+  (a thinner remainder is cut through); straight log ends with a "Notch"
+  for a mounting bar (report formula "Cubage of mounting bar = Notch area x
+  Opening height"); "Maximal projection of blind saddle notch" for the
+  T-joint, "when the end of the log related to one wall is inside the log
+  of the other wall".
+* Store norske leksikon, *beitski*: "et vertikalt, avstivet trestykke ...
+  med tapp oppe og nede og glidespor langs siden, slik at tømmerveggen kan
+  synke uten å henge seg opp". https://snl.no/beitski . KHM Nomina Rerum
+  Mediaevalium, *Døråpning i laftehus*: Norwegian beitski, Swedish gåt /
+  svärd, Finnish pieli.
 * Store norske leksikon, *sinkelaft*: the log ends are joined with
   "sinking og kuttet i flukt med veggens ytterside" (flush, no projection).
   https://snl.no/sinkelaft . KHM Nomina Rerum Mediaevalium, *Laftehals*,

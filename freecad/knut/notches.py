@@ -763,12 +763,19 @@ def _plan_opening(layout: Layout, plan: NotchPlan, op: Opening) -> None:
         s0, s1 = s_w + a0, s_w + a1
         v0, v1 = z0 - lg.z, z1 - lg.z
         k = key(lg)
-        plan.removals.setdefault(k, []).append(BoxCut(s0, s1, v0, v1))
+        # K3-Cottage "Minimum residue of sawcut": a log the opening would
+        # leave thinner than that is cut through instead.
         for res, where in ((z0 - lg.bottom, "below"), (lg.top - z1, "above")):
             if 0 < res < MIN_RESIDUE - EPS:
                 plan.warnings.append(
-                    f"{label}: log {lg.course} keeps only {res:.0f} mm {where} the opening "
-                    "(set the sill/height on a course line, or remove that sliver)")
+                    f"{label}: log {lg.course} would keep only {res:.0f} mm {where} the "
+                    f"opening (< {MIN_RESIDUE:.0f} mm); cut through instead. Put the sill "
+                    "and head on course lines to avoid it")
+                if where == "below":
+                    v0 = lg.bottom - lg.z - 1.0
+                else:
+                    v1 = lg.top - lg.z + 1.0
+        plan.removals.setdefault(k, []).append(BoxCut(s0, s1, v0, v1))
         if op.slot_width > 0 and op.slot_depth > 0:
             for sa, sb in ((s0 - op.slot_depth, s0), (s1, s1 + op.slot_depth)):
                 plan.removals[k].append(BoxCut(sa, sb, v0, v1, -hw, hw, "slot"))

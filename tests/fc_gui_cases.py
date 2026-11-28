@@ -39,7 +39,34 @@ def cases():
         "twosideddove": dict(points=rect, kw=dict(LogCount=6, Profile="Round on two sides",
                                                    NotchType="Dovetail (full)"),
                              shots=["corner", "exploded"]),
+        "openings": dict(points=rectangle(4000, 3000), kw=dict(LogCount=12),
+                         after=_openings, shots=["iso", _door_closeup]),
+        "tees": dict(points=rectangle(6000, 4000),
+                     kw=dict(LogCount=6),
+                     interior=[((3000, 0), (3000, 4000)), ((3000, 2000), (6000, 2000))],
+                     shots=["iso", _tee_closeup], iso_height=6500),
+        "teesblind": dict(points=rectangle(6000, 4000),
+                          kw=dict(LogCount=6, TeeJoint="Blind"),
+                          interior=[((3000, 0), (3000, 4000)), ((3000, 2000), (6000, 2000))],
+                          shots=[_tee_closeup]),
     }
+
+
+def _openings(doc, ws):
+    from freecad.knut import features
+    features.make_opening(ws, wall=0, offset=1500, width=900, sill=0, height=2000,
+                          kind="Door", slot_width=38, slot_depth=100, recompute=False)
+    features.make_opening(ws, wall=1, offset=1000, width=1000, sill=5 * 235 - 117.5 + 125,
+                          height=4 * 235, slot_width=38, slot_depth=100, recompute=False)
+
+
+def _door_closeup(doc, ws, look):
+    look("door", (1950, 0, 1100), (1950 + 2500, -5000, 2600), 2600)
+
+
+def _tee_closeup(doc, ws, look):
+    look("junction", (3000, 0, 700), (3000 + 3000, -5000, 3500), 2400)
+    look("junction_inside", (3000, 2000, 700), (3000 + 4000, 2000 - 2500, 4500), 2400)
 
 
 try:
@@ -70,7 +97,8 @@ def shoot():
             Gui.updateGui()
         for name, case in CASES.items():
             doc = App.newDocument("Case_" + name)
-            ws = features.make_wall_set(case["points"], doc=doc, **case["kw"])
+            ws = features.make_wall_set(case["points"], doc=doc,
+                                        interior=case.get("interior", ()), **case["kw"])
             if case.get("after"):
                 case["after"](doc, ws)
                 doc.recompute()
