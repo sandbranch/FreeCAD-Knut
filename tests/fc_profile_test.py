@@ -135,6 +135,61 @@ try:
         U.full_check(log, f"switched to {p}", ws)
     App.closeDocument(doc.Name)
 
+    # --- Dovetails (square and two-sided) -----------------------------------
+    import math
+    t = math.tan(math.radians(15.0))
+    for style, ta in (("Dovetail (full)", t), ("Half dovetail", 0.0)):
+        doc, ws = house("Dove", Profile="Square / hewn", NotchType=style)
+        walls = U.full_check(log, f"square {style}", ws)
+        check(ws.Warnings == [], f"square {style}: no warnings")
+        by = U.solids(walls)
+        lo, up = by[(1, 1)], by[(0, 1)]  # wall 1 (half start) log 1 under wall 0 log 1
+        check(abs(lo.BoundBox.YMin + W / 2) < 1e-6 and abs(up.BoundBox.XMax - 4000 - W / 2) < 1e-6,
+              f"{style}: log ends flush with the crossing wall's outer face")
+        zm = 1.25 * H
+        for a, b in ((50, 50), (-60, 70), (80, -80), (-80, -60)):
+            x, y = 4000 + b, -a  # a along wall 1 towards its end (-y), b along wall 0 (+x)
+            zp = zm - ta * a - t * b
+            check(inside(lo, (x, y, zp - 3)) and not inside(lo, (x, y, zp + 3)),
+                  f"{style}: lower tail top on the plane at a={a}, b={b}")
+            check(inside(up, (x, y, zp + 3)) and not inside(up, (x, y, zp - 3)),
+                  f"{style}: upper tail bottom on the plane at a={a}, b={b}")
+        ws.DovetailSlope = 10
+        ws.LogCount = 5
+        doc.recompute()
+        U.full_check(log, f"square {style} slope 10, 5 logs", ws)
+        ws.NotchGap = 6
+        doc.recompute()
+        walls = U.full_check(log, f"square {style} gap 6", ws, check_contact=False)
+        by = U.solids(walls)
+        lo, up = by[(1, 1)], by[(0, 1)]
+        tt = math.tan(math.radians(10.0))
+        zp = zm - (tt if ta else 0.0) * 50 - tt * 50
+        check(not inside(lo, (4050, -50, zp - 1)) and not inside(up, (4050, -50, zp + 1))
+              and inside(lo, (4050, -50, zp - 5)) and inside(up, (4050, -50, zp + 5)),
+              f"{style}: 6 mm gap centred on the plane")
+        path = os.path.join(U.OUT, "profile_dovetail.FCStd")
+        doc.saveAs(path)
+        App.closeDocument(doc.Name)
+        doc = App.openDocument(path)
+        ws = [o for o in doc.Objects if features.is_type(o, features.LogWallSet)][0]
+        check(ws.NotchType == style and abs(ws.DovetailSlope.Value - 10) < 1e-9,
+              f"{style}: kept over save/reopen")
+        ws.NotchGap = 0
+        doc.recompute()
+        U.full_check(log, f"square {style} reopened", ws)
+        App.closeDocument(doc.Name)
+
+    doc, ws = house("DoveTwo", Profile="Round on two sides", NotchType="Dovetail (full)")
+    U.full_check(log, "two-sided full dovetail", ws)
+    check(ws.Warnings == [], "two-sided dovetail: no warnings")
+    ws.Profile = "Round"
+    doc.recompute()
+    check(any("not valid for the 'round' profile" in w for w in ws.Warnings),
+          "round + dovetail: refused with a warning")
+    U.full_check(log, "round + dovetail (by-shape fallback, projecting)", ws)
+    App.closeDocument(doc.Name)
+
     log("KNUT_PROFILE_OK")
 except Exception:
     log("EXCEPTION")

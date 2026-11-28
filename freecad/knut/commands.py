@@ -50,5 +50,33 @@ class SyncWallsCommand:
         App.ActiveDocument.recompute()
 
 
+class OpeningCommand:
+    """Add a window opening to the selected wall (or wall set's wall 0)."""
+
+    def GetResources(self):
+        return {"MenuText": "Opening",
+                "ToolTip": "Add a door/window opening to the selected log wall; edit its "
+                "Kind, Offset, Width, SillHeight, Height and jamb slot in the properties"}
+
+    def _target(self):
+        for o in Gui.Selection.getSelection():
+            if features.is_type(o, features.LogWall) and o.WallSet:
+                return o.WallSet, o.WallIndex
+            if features.is_type(o, features.LogWallSet):
+                return o, 0
+        return None
+
+    def IsActive(self):
+        return self._target() is not None
+
+    def Activated(self):
+        ws, i = self._target()
+        doc = ws.Document
+        doc.openTransaction("Opening")
+        features.make_opening(ws, wall=i)
+        doc.commitTransaction()
+
+
 Gui.addCommand("Knut_LogWalls", LogWallsCommand())
+Gui.addCommand("Knut_Opening", OpeningCommand())
 Gui.addCommand("Knut_SyncWalls", SyncWallsCommand())

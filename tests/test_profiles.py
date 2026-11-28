@@ -123,3 +123,51 @@ def test_square_shorter_course_warns():
                                   profile_width=W, profile_height=250.0, log_count=2))
     plan = N.plan_notches(lt)
     assert any("flat on flat" in w for w in plan.warnings)
+
+
+def test_dovetail_plan_square():
+    lt = compute_layout(rectangle(4000, 3000),
+                        LogParams(diameter=D, course_height=H, profile_kind="square",
+                                  profile_width=W, log_count=3, flush_corners=True))
+    # flush: logs end at the crossing wall's outer face
+    assert lt.walls[0].projection_start == pytest.approx(W / 2)
+    plan = N.plan_notches(lt, N.NOTCH_DOVETAIL)
+    planes = [r for r in plan.all_removals if isinstance(r, N.PlaneHak)]
+    cuts = [c for c in plan.all_cuts if c.kind == N.NOTCH_DOVETAIL]
+    assert len(planes) == len(cuts) == 4 * (2 * 3 - 1)
+    t = math.tan(math.radians(N.DEFAULT_DOVETAIL_SLOPE))
+    assert all(r.ta == pytest.approx(t) and r.tb == pytest.approx(t) for r in planes)
+    # no ILBA extension warning (dovetails exempt), slope fits
+    assert plan.warnings == []
+    half = N.plan_notches(lt, N.NOTCH_HALF_DOVETAIL)
+    assert all(r.ta == 0.0 for r in half.all_removals if isinstance(r, N.PlaneHak))
+    # Outward vectors point to each log's end at the corner
+    r = planes[0]
+    lo = next(lg for lg in lt.logs if any(x is r for x in plan.removals_for(lg)))
+    c = lt.corners[r.corner]
+    end = lo.end if lo.end_corner == c.index else lo.start
+    v = (end[0] - c.point[0], end[1] - c.point[1])
+    assert v[0] * r.e_lo[0] + v[1] * r.e_lo[1] > 0
+
+
+def test_dovetail_validity_and_flush():
+    assert N.flush_corners(N.NOTCH_DOVETAIL, "square")
+    assert N.flush_corners(N.NOTCH_HALF_DOVETAIL, "two_sided")
+    assert not N.flush_corners(N.NOTCH_DOVETAIL, "round")
+    assert N.effective_notch(N.NOTCH_DOVETAIL, "dlog") == N.NOTCH_SADDLE
+    plan = N.plan_notches(lay("round"), N.NOTCH_DOVETAIL)
+    assert any("not valid for the 'round' profile" in w for w in plan.warnings)
+
+
+def test_dovetail_steep_slope_warns_and_skew_falls_back():
+    lt = compute_layout(rectangle(4000, 3000),
+                        LogParams(diameter=D, course_height=H, profile_kind="square",
+                                  profile_width=W, log_count=2, flush_corners=True))
+    plan = N.plan_notches(lt, N.NOTCH_DOVETAIL, dovetail_slope=30)
+    assert any("smaller slope" in w for w in plan.warnings)
+    pts = [(0, 0), (4000, 0), (5000, 2000), (1000, 2000)]
+    sk = compute_layout(pts, LogParams(diameter=D, course_height=H, profile_kind="square",
+                                       profile_width=W, log_count=2, flush_corners=True))
+    plan = N.plan_notches(sk, N.NOTCH_DOVETAIL)
+    assert any("right angles only" in w for w in plan.warnings)
+    assert not [r for r in plan.all_removals if isinstance(r, N.PlaneHak)]

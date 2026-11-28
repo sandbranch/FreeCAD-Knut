@@ -22,6 +22,8 @@ from .layout import (
     PROFILE_ROUND,
     PROFILE_SQUARE,
     PROFILE_TWO_SIDED,
+    TEE_BLIND,
+    TEE_THROUGH,
     PROJECTION_FACTOR,
     PROJECTION_FIXED,
     PROJECTION_ILBA,
@@ -39,10 +41,13 @@ PROFILE_LABELS = {
     "Square / hewn": PROFILE_SQUARE,
 }
 PROFILE_KINDS = list(PROFILE_LABELS)
+TEE_LABELS = {"Through": TEE_THROUGH, "Blind": TEE_BLIND}
 #: Enumeration labels shown in the property editor -> notches.NOTCH_* codes.
 NOTCH_LABELS = {
     "Saddle (round notch)": notches.NOTCH_SADDLE,
     "Nordic knut (rundknut)": notches.NOTCH_NORDIC,
+    "Dovetail (full)": notches.NOTCH_DOVETAIL,
+    "Half dovetail": notches.NOTCH_HALF_DOVETAIL,
     "None (logs overlap)": notches.NOTCH_NONE,
 }
 NOTCH_TYPES = list(NOTCH_LABELS)
@@ -97,6 +102,14 @@ class LogWallSet:
         _add(obj, P + "Bool", "Closed", "Plan", "Plan is a closed loop", True)
         _add(obj, P + "Link", "Base", "Plan",
              "Optional wire or sketch whose vertices replace Points")
+        _add(obj, P + "VectorList", "InteriorWalls", "Plan",
+             "Interior walls as pairs of points (start, end, start, end, ...). An end on "
+             "another wall's axis makes a T-junction there")
+        _add(obj, P + "Enumeration", "TeeJoint", "Plan",
+             "How interior walls end at a T-junction. Through: the logs pass the other "
+             "wall and project outside like a corner. Blind: they stop at its axis "
+             "(blind notch, ILBA 3.C)")
+        _set_enum(obj, "TeeJoint", list(TEE_LABELS), "Through")
         _add(obj, P + "Length", "Diameter", "Logs", "Log diameter", DEFAULT_DIAMETER)
         _add(obj, P + "Length", "CourseHeight", "Logs",
              "Vertical distance between log axes in one wall (K3 HRow). ILBA groove "
@@ -150,7 +163,9 @@ class LogWallSet:
              "Corner notch type. Saddle: cup on the underside of the upper log, "
              "scribed to the crossing log below (NotchTopDepth moves part of it onto "
              "the lower log). Nordic knut: every log shaped to a hexagonal neck at the "
-             "corner, with an upper and a lower hak meeting midway between the axes")
+             "corner, with an upper and a lower hak meeting midway between the axes. "
+             "Dovetails (flat-sided profiles): log ends flush, tails sloped to shed water "
+             "outwards and lock each log against pulling out")
         _set_enum(obj, "NotchType", NOTCH_TYPES)
         _add(obj, P + "Length", "NotchTopDepth", "Corners",
              "Saddle only: part of the notch cut into the top of the lower log "
@@ -158,12 +173,18 @@ class LogWallSet:
         _add(obj, P + "Float", "NeckWidthFactor", "Corners",
              "Nordic knut: neck width at mid height as a fraction of the diameter "
              "(Bjork 2021: 140 mm for a 220 mm log)", notches.DEFAULT_NECK_WIDTH_FACTOR)
+        _add(obj, P + "Angle", "DovetailSlope", "Corners",
+             "Dovetails (square, hewn and two-sided logs only): slope of the tail faces. "
+             "About 15 degrees (Stonehouse, BC Log School); Gott uses 1:3 (18.4)",
+             notches.DEFAULT_DOVETAIL_SLOPE)
         _add(obj, P + "Length", "NotchGap", "Corners",
              "Vertical gap left in each corner joint instead of full contact "
              "(ILBA 3.B.3 compression gap; Bjork's caulking space is about 10 mm). "
              "0 = scribed tight", 0.0)
         _add(obj, P + "Bool", "LongGroove", "Corners",
              "Lateral groove along each log's underside, scribed to the log below", True)
+        _add(obj, P + "LinkList", "Openings", "Openings",
+             "Door/window openings (Knut opening objects); they cut the walls")
         _add(obj, P + "Integer", "ActualLogCount", "Result", "Logs per wall", readonly=True)
         _add(obj, P + "Length", "ActualHeight", "Result",
              "Tallest wall top above the sill plane", readonly=True)
@@ -196,7 +217,10 @@ class LogWallSet:
         vs = [App.Vector(x, y, z) for x, y in pts]
         if plan_closed(obj):
             vs.append(vs[0])
-        obj.Shape = Part.makePolygon(vs)
+        edges = Part.makePolygon(vs).Edges
+        for a, b in interior_walls(obj):
+            edges.append(Part.makeLine(App.Vector(a[0], a[1], z), App.Vector(b[0], b[1], z)))
+        obj.Shape = Part.Compound(edges)
 
 
 def plan_points(obj):
@@ -234,15 +258,36 @@ def params_for(obj):
         profile_height=obj.ProfileHeight.Value or None,
         wane=bool(obj.Wane),
         inside_left=None if plan_closed(obj) else bool(obj.InsideLeft),
+        tee_joint=TEE_LABELS.get(getattr(obj, "TeeJoint", "Through"), TEE_THROUGH),
+        flush_corners=notches.flush_corners(
+            notch_code(obj), PROFILE_LABELS.get(obj.Profile, PROFILE_ROUND)),
     )
 
 
+def interior_walls(obj):
+    pts = [(v.x, v.y) for v in getattr(obj, "InteriorWalls", []) or []]
+    return [(pts[i], pts[i + 1]) for i in range(0, len(pts) - 1, 2)]
+
+
 def layout_for(obj):
-    return compute_layout(plan_points(obj), params_for(obj), closed=plan_closed(obj))
+    return compute_layout(plan_points(obj), params_for(obj), closed=plan_closed(obj),
+                          extra_walls=interior_walls(obj))
 
 
 def notch_code(obj):
     return NOTCH_LABELS.get(obj.NotchType, notches.NOTCH_NONE)
+
+
+def openings_for(obj):
+    out = []
+    for o in getattr(obj, "Openings", []) or []:
+        if is_type(o, LogOpening):
+            out.append(notches.Opening(
+                wall=o.WallIndex, offset=o.Offset.Value, width=o.Width.Value,
+                sill=o.SillHeight.Value, height=o.Height.Value,
+                slot_width=o.SlotWidth.Value, slot_depth=o.SlotDepth.Value,
+                name=o.Label))
+    return out
 
 
 def notch_plan_for(obj, lay=None):
@@ -250,7 +295,9 @@ def notch_plan_for(obj, lay=None):
     return notches.plan_notches(lay, notch_code(obj), long_groove=bool(obj.LongGroove),
                                 notch_top_depth=obj.NotchTopDepth.Value,
                                 neck_width_factor=float(obj.NeckWidthFactor),
-                                notch_gap=obj.NotchGap.Value)
+                                notch_gap=obj.NotchGap.Value,
+                                dovetail_slope=obj.DovetailSlope.Value,
+                                openings=openings_for(obj))
 
 
 # --------------------------------------------------------------------------
@@ -316,6 +363,87 @@ class LogWall:
 
 
 # --------------------------------------------------------------------------
+# Opening
+# --------------------------------------------------------------------------
+
+OPENING_KINDS = ["Door", "Window", "Opening"]
+
+
+class LogOpening:
+    """A door/window opening: plain data, listed in its wall set's Openings.
+
+    It has no link back to the set (the set links to it), so editing it
+    recomputes the set and then the walls, without a dependency cycle and
+    without creating objects during recompute.
+    """
+
+    TYPE = "Knut::LogOpening"
+
+    def __init__(self, obj):
+        obj.Proxy = self
+        self.setup(obj)
+
+    def setup(self, obj):
+        P = "App::Property"
+        _add(obj, P + "Enumeration", "Kind", "Opening", "Door, window or plain opening")
+        _set_enum(obj, "Kind", OPENING_KINDS, "Window")
+        _add(obj, P + "Integer", "WallIndex", "Opening", "Plan segment (wall) index", 0)
+        _add(obj, P + "Length", "Offset", "Opening",
+             "From the wall's start point (plan corner) along its axis to the near side "
+             "of the opening", 1000.0)
+        _add(obj, P + "Length", "Width", "Opening", "Opening width", 900.0)
+        _add(obj, P + "Length", "SillHeight", "Opening",
+             "Bottom of the opening above the base plane (0 for a door)", 800.0)
+        _add(obj, P + "Length", "Height", "Opening",
+             "Opening height, including any settling space above the frame "
+             "(ILBA 5.A requires settling space; it is not added automatically)", 1200.0)
+        _add(obj, P + "Length", "SlotWidth", "Jamb",
+             "Width of the vertical slot (keyway) cut into each log end at both jambs "
+             "for a spline or jamb post; 0 = none. Gott: 1 1/2 in (38 mm)", 0.0)
+        _add(obj, P + "Length", "SlotDepth", "Jamb",
+             "Depth of that slot into the log end. Gott: 4 in (102 mm)", 0.0)
+
+    def onDocumentRestored(self, obj):
+        obj.Proxy = self
+        self.setup(obj)
+
+    def dumps(self):
+        return None
+
+    def loads(self, state):
+        return None
+
+    __getstate__ = dumps
+    __setstate__ = loads
+
+    def execute(self, obj):
+        pass
+
+
+def make_opening(wall_set, wall=0, offset=1000.0, width=900.0, sill=800.0, height=1200.0,
+                 kind="Window", slot_width=0.0, slot_depth=0.0, recompute=True):
+    """Add an opening to ``wall_set`` (outside recompute) and return it."""
+    doc = wall_set.Document
+    o = doc.addObject("App::FeaturePython", "LogOpening")
+    LogOpening(o)
+    o.Kind = kind
+    o.WallIndex = wall
+    o.Offset = offset
+    o.Width = width
+    o.SillHeight = sill
+    o.Height = height
+    o.SlotWidth = slot_width
+    o.SlotDepth = slot_depth
+    o.Label = f"{kind}{len(wall_set.Openings)}"
+    if App.GuiUp:
+        ViewProviderOpening(o.ViewObject)
+    wall_set.Openings = list(wall_set.Openings) + [o]
+    if recompute:
+        doc.recompute()
+    return o
+
+
+# --------------------------------------------------------------------------
 # View providers (GUI only)
 # --------------------------------------------------------------------------
 
@@ -331,7 +459,27 @@ class ViewProviderLogWallSet:
         self.Object = vobj.Object
 
     def claimChildren(self):
-        return walls_of(self.Object)
+        return walls_of(self.Object) + list(getattr(self.Object, "Openings", []) or [])
+
+    def getIcon(self):
+        return ICON_PATH
+
+    def dumps(self):
+        return None
+
+    def loads(self, state):
+        return None
+
+    __getstate__ = dumps
+    __setstate__ = loads
+
+
+class ViewProviderOpening:
+    def __init__(self, vobj):
+        vobj.Proxy = self
+
+    def attach(self, vobj):
+        self.Object = vobj.Object
 
     def getIcon(self):
         return ICON_PATH
@@ -394,7 +542,7 @@ def sync_walls(wall_set):
     return walls_of(wall_set)
 
 
-def make_wall_set(points=None, base=None, closed=True, doc=None, **params):
+def make_wall_set(points=None, base=None, closed=True, doc=None, interior=(), **params):
     """Create a LogWallSet plus its walls and recompute.
 
     ``params`` may set any LogWallSet property by name, e.g. Diameter=250,
@@ -409,6 +557,8 @@ def make_wall_set(points=None, base=None, closed=True, doc=None, **params):
         pts = points if points is not None else rectangle(6000, 4000)
         obj.Points = [App.Vector(x, y, 0) for x, y in pts]
         obj.Closed = closed
+    if interior:
+        obj.InteriorWalls = [App.Vector(x, y, 0) for seg in interior for (x, y) in seg]
     for k, v in params.items():
         setattr(obj, k, v)
     if App.GuiUp:

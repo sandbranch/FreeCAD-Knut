@@ -6,7 +6,7 @@ import FreeCAD as App
 import Part
 
 from .layout import Log, Wall
-from .notches import Cut, LogKey, Neck, TopHak, key
+from .notches import BoxCut, Cut, LogKey, Neck, PlaneHak, TopHak, key
 
 
 def _clip(solid, z, keep_above):
@@ -211,9 +211,42 @@ def tophak_solid(lower: Log, hak: TopHak, logs_by_key, as_tool=False):
     return section_prism(up, hak.u0, hak.u1, clip_above=zr)
 
 
+def planehak_solid(log: Log, hak: PlaneHak, as_tool=False):
+    """Everything above the dovetail plane over the footprint: a polyhedron
+    with a sloped bottom and vertical sides, built from faces, no boolean."""
+    top = log.z + 2.0 * log.section.bound + 10.0
+    pts = hak.corners_plan()
+    bot = [App.Vector(x, y, hak.z_at(a, b, as_tool)) for (x, y), a, b in pts]
+    upp = [App.Vector(x, y, top) for (x, y), a, b in pts]
+
+    def face(vs):
+        return Part.Face(Part.makePolygon(vs + [vs[0]]))
+
+    faces = [face(bot), face(list(reversed(upp)))]
+    for i in range(4):
+        j = (i + 1) % 4
+        faces.append(face([bot[i], upp[i], upp[j], bot[j]]))
+    solid = Part.Solid(Part.Shell(faces))
+    if solid.Volume < 0:
+        solid.reverse()
+    return solid
+
+
+def boxcut_solid(log: Log, r: BoxCut):
+    big = 2.0 * log.section.bound + 10.0
+    u0, u1 = max(r.u0, -big), min(r.u1, big)
+    v0, v1 = max(r.v0, -big), min(r.v1, big)
+    loop = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
+    return _section_prism(log, [loop], r.s0, r.s1)
+
+
 def removal_solid(log: Log, r, logs_by_key, as_tool=False):
+    if isinstance(r, BoxCut):
+        return boxcut_solid(log, r)
     if isinstance(r, Neck):
         return neck_solid(log, r)
+    if isinstance(r, PlaneHak):
+        return planehak_solid(log, r, as_tool)
     return tophak_solid(log, r, logs_by_key, as_tool)
 
 
@@ -261,11 +294,12 @@ def _cut_solid(log: Log, plan, logs_by_key):
               for c in cuts]
     result = solid.cut(tools)
     solids = result.Solids
-    if len(solids) != 1:
-        raise RuntimeError(
-            f"notching log {key(log)} produced {len(solids)} solids"
-        )
-    return solids[0]
+    if len(solids) == 1:
+        return solids[0]
+    if any(isinstance(r, BoxCut) for r in own):
+        # An opening may split a log into pieces or remove it entirely.
+        return Part.makeCompound(solids)
+    raise RuntimeError(f"notching log {key(log)} produced {len(solids)} solids")
 
 
 def _r(x):
@@ -286,6 +320,13 @@ def _removal_sig(r, z, logs_by_key):
     """A removal relative to elevation ``z`` (the log being built)."""
     if isinstance(r, Neck):
         return ("neck", _r(r.s0), _r(r.s1), _hex_sig(r.hexagon))
+    if isinstance(r, BoxCut):
+        return ("box", _r(r.s0), _r(r.s1), _r(r.v0 + 0.0), _r(r.v1),
+                _r(max(r.u0, -1e9)), _r(min(r.u1, 1e9)), r.what)
+    if isinstance(r, PlaneHak):
+        return ("plane", _r(r.point[0]), _r(r.point[1]), _r(r.e_lo[0]), _r(r.e_lo[1]),
+                _r(r.e_up[0]), _r(r.e_up[1]), _r(r.z0 - z), _r(r.ta), _r(r.tb),
+                _r(r.a0), _r(r.a1), _r(r.b0), _r(r.b1), _r(r.s0), _r(r.s1), _r(r.lift))
     up = logs_by_key[r.upper]
     return ("tophak", _r(up.start[0]), _r(up.start[1]), _r(up.end[0]), _r(up.end[1]),
             _r(up.z - z), _r(up.diameter), _sec_sig(up.section), _r(r.z_m - z), _r(r.tool_floor - z),
@@ -359,7 +400,7 @@ def wall_shape(wall: Wall, plan=None, logs_by_key=None, use_cache=True):
     """Compound of one solid per log, notched and grooved when ``plan`` is given."""
     if plan is None:
         return Part.makeCompound([baked(log_solid(log)) for log in wall.logs])
-    return Part.makeCompound(
-        [baked(notched_log_solid(log, plan, logs_by_key, use_cache))
-         for log in wall.logs]
-    )
+    out = []
+    for log in wall.logs:
+        out += baked(notched_log_solid(log, plan, logs_by_key, use_cache)).Solids
+    return Part.makeCompound(out)

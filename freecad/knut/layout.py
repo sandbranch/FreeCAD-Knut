@@ -68,6 +68,11 @@ PROJECTION_MODES = (PROJECTION_ILBA, PROJECTION_FACTOR, PROJECTION_FIXED)
 
 EPS = 1e-9
 
+TEE_THROUGH = "through"
+TEE_BLIND = "blind"
+#: Distance within which an interior wall's end counts as lying on a wall axis.
+TEE_TOL = 1.0
+
 
 def notch_half_extent(d_self: float, d_cross: float, angle_deg: float) -> float:
     """Farthest reach, along a log's axis, of the crossing log's footprint.
@@ -305,6 +310,10 @@ class LogParams:
     #: Log ends stop flush with the crossing wall's outer face (dovetail
     #: corners have no projection) instead of following ``projection_mode``.
     flush_corners: bool = False
+    #: How interior walls end at a T-junction: ``TEE_THROUGH`` (through the
+    #: other wall, projecting outside like a corner) or ``TEE_BLIND`` (the
+    #: logs stop at the other wall's axis, a blind notch).
+    tee_joint: str = "through"
 
     @property
     def profile(self) -> Profile:
@@ -365,6 +374,9 @@ class Corner:
     angle_deg: float  # turn angle between the wall directions
     #: Notch type, filled in by ``notches.plan_notches``.
     notch: str = "none"
+    #: "corner" (two wall ends) or "tee": the end of wall ``wall_in`` (an
+    #: interior wall) meets wall ``wall_out`` part way along it.
+    kind: str = "corner"
 
 
 @dataclass
@@ -421,6 +433,10 @@ class Wall:
     projection_start: float
     projection_end: float
     logs: List[Log] = field(default_factory=list)
+    #: Distances along the axis (from ``start``) where interior walls join.
+    junctions: List[float] = field(default_factory=list)
+    #: True for walls from ``extra_walls`` (interior walls).
+    interior: bool = False
 
     @property
     def axis_length(self) -> float:
@@ -524,8 +540,16 @@ def _turn_angle(u: Point2, v: Point2) -> float:
     return math.degrees(math.atan2(cross, dot))
 
 
-def compute_layout(points: Sequence[Point2], params: LogParams, closed: bool = True) -> Layout:
-    """Compute every log of every wall for a plan polyline."""
+def compute_layout(points: Sequence[Point2], params: LogParams, closed: bool = True,
+                   extra_walls: Sequence[Tuple[Point2, Point2]] = ()) -> Layout:
+    """Compute every log of every wall for a plan polyline.
+
+    ``extra_walls`` are interior wall segments ``(start, end)``. An end that
+    lies on another wall's axis (within ``TEE_TOL``) makes a T-junction
+    there; the interior wall then starts half a course off that wall, so
+    their logs cross like at a corner. Other ends are free (no projection).
+    Interior walls get indices after the polyline's walls.
+    """
     D, H = params.diameter, params.course_height
     if D <= 0:
         raise LayoutError("log diameter must be positive")
@@ -639,7 +663,80 @@ def compute_layout(points: Sequence[Point2], params: LogParams, closed: bool = T
             )
         walls.append(wall)
 
+    if extra_walls:
+        _add_interior_walls(walls, corners, warnings, extra_walls, params, n_logs, section)
+
     return Layout(params, closed, walls, corners, n_logs, warnings)
+
+
+def _point_on_axis(w: Wall, p: Point2) -> Optional[float]:
+    """Distance along ``w``'s axis of ``p`` if it lies on the axis, else None."""
+    L = w.axis_length
+    ux, uy = w.direction
+    t = (p[0] - w.start[0]) * ux + (p[1] - w.start[1]) * uy
+    d = abs((p[0] - w.start[0]) * uy - (p[1] - w.start[1]) * ux)
+    if d <= TEE_TOL and -TEE_TOL <= t <= L + TEE_TOL:
+        return t
+    return None
+
+
+def _add_interior_walls(walls, corners, warnings, extra_walls, params, n_logs, section):
+    D, H = params.diameter, params.course_height
+    for j, (a, b) in enumerate(extra_walls):
+        a = (float(a[0]), float(a[1]))
+        b = (float(b[0]), float(b[1]))
+        idx = len(walls)
+        L = math.dist(a, b)
+        if L <= EPS:
+            warnings.append(f"interior wall {j}: zero length; ignored")
+            continue
+        u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+        hosts = []  # (end flag, host wall, axis distance on host)
+        for at_end, p in ((False, a), (True, b)):
+            for w in walls:
+                t = _point_on_axis(w, p)
+                if t is not None:
+                    hosts.append((at_end, w, t))
+                    break
+        if not hosts:
+            warnings.append(f"interior wall {j}: neither end lies on a wall axis; it stands free")
+        # Parity: half a course off the (first) host.
+        half = (not hosts[0][1].half_log_start) if hosts else False
+        for _, w, _ in hosts[1:]:
+            if w.half_log_start == half:
+                warnings.append(
+                    f"interior wall {j}: walls {hosts[0][1].index} and {w.index} at its ends "
+                    "start on the same course parity, so one junction has logs at equal "
+                    "elevations")
+        proj = {False: 0.0, True: 0.0}
+        corner_ids = {False: None, True: None}
+        for at_end, w, t in hosts:
+            v = (-u[0], -u[1]) if not at_end else u  # direction of travel into the host
+            ang = _turn_angle(v, w.direction)
+            c = Corner(len(corners), a if not at_end else b, idx, w.index, ang, kind="tee")
+            corners.append(c)
+            corner_ids[at_end] = c.index
+            w.junctions.append(t)
+            if abs(math.sin(math.radians(ang))) < 1e-3:
+                warnings.append(f"interior wall {j}: runs along wall {w.index}; no junction")
+            if params.tee_joint == TEE_BLIND:
+                proj[at_end] = 0.0
+            elif params.flush_corners:
+                proj[at_end] = params.flush_projection(ang)
+            else:
+                proj[at_end] = params.projection_at(ang)
+        wall = Wall(idx, a, b, half, proj[False], proj[True], interior=True)
+        s = 1 if half else 0
+        sx, sy = a[0] - u[0] * proj[False], a[1] - u[1] * proj[False]
+        ex, ey = b[0] + u[0] * proj[True], b[1] + u[1] * proj[True]
+        for k in range(n_logs):
+            z = params.base + section.below + (k - s / 2.0) * H
+            cut = params.base if z - section.below < params.base - EPS else None
+            wall.logs.append(Log(wall=idx, course=k, start=(sx, sy, z), end=(ex, ey, z), z=z,
+                                 diameter=D, bottom_cut_z=cut,
+                                 start_corner=corner_ids[False], end_corner=corner_ids[True],
+                                 section=section))
+        walls.append(wall)
 
 
 def rectangle(length: float, width: float, origin: Point2 = (0.0, 0.0)) -> List[Point2]:

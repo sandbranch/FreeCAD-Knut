@@ -54,6 +54,7 @@ from typing import Dict, List, Optional, Tuple
 
 from .layout import (  # noqa: F401
     EPS,
+    TEE_BLIND,
     FLAT_SIDED,
     ILBA_MIN_EXTENSION,
     PROFILE_DLOG,
@@ -71,7 +72,15 @@ LogKey = Tuple[int, int]  # (wall index, course index)
 NOTCH_NONE = "none"
 NOTCH_SADDLE = "saddle"
 NOTCH_NORDIC = "nordic"
-NOTCH_TYPES = (NOTCH_NONE, NOTCH_SADDLE, NOTCH_NORDIC)
+NOTCH_DOVETAIL = "dovetail"
+NOTCH_HALF_DOVETAIL = "half_dovetail"
+NOTCH_TYPES = (NOTCH_NONE, NOTCH_SADDLE, NOTCH_NORDIC, NOTCH_DOVETAIL, NOTCH_HALF_DOVETAIL)
+DOVETAILS = (NOTCH_DOVETAIL, NOTCH_HALF_DOVETAIL)
+
+#: Dovetail slope (notch drop). Stonehouse (BC Log School 2020, "Getting to
+#: Know the Dovetail Notch"): "approximately 15 degrees"; Gott (Mother Earth
+#: News) uses 1:3 (18.4 degrees) for half dovetails; Underhill 1:6 (9.5).
+DEFAULT_DOVETAIL_SLOPE = 15.0
 
 #: Which notch types each profile supports. The saddle rule (cut the upper
 #: log by the shaped lower one) is K3-Cottage's "notch by shape", valid "for
@@ -83,8 +92,21 @@ VALID_NOTCHES = {
     PROFILE_ROUND: (NOTCH_NONE, NOTCH_SADDLE, NOTCH_NORDIC),
     PROFILE_DLOG: (NOTCH_NONE, NOTCH_SADDLE, NOTCH_NORDIC),
     PROFILE_TWO_SIDED: (NOTCH_NONE, NOTCH_SADDLE, NOTCH_NORDIC),
-    PROFILE_SQUARE: (NOTCH_NONE, NOTCH_SADDLE),
+    PROFILE_SQUARE: (NOTCH_NONE, NOTCH_SADDLE, NOTCH_DOVETAIL, NOTCH_HALF_DOVETAIL),
 }
+# Dovetails need flat faces inside and out (the tail of one log ends flush
+# with the outer face of the crossing wall): hewn, square and two-sided logs.
+VALID_NOTCHES[PROFILE_TWO_SIDED] += (NOTCH_DOVETAIL, NOTCH_HALF_DOVETAIL)
+
+
+def effective_notch(notch_type: str, profile_kind: str) -> str:
+    """The notch type actually cut: invalid combinations fall back to saddle."""
+    return notch_type if notch_type in VALID_NOTCHES.get(profile_kind, ()) else NOTCH_SADDLE
+
+
+def flush_corners(notch_type: str, profile_kind: str) -> bool:
+    """Whether log ends stop flush at the corners (dovetails: no projection)."""
+    return effective_notch(notch_type, profile_kind) in DOVETAILS
 #: Profiles whose lateral groove is scribed to the round top of the log
 #: below (a cope). Square logs sit flat on flat (K3 square log: course
 #: height = profile height) and get no groove.
@@ -264,6 +286,48 @@ class TopHak:
 
 
 @dataclass(frozen=True)
+class PlaneHak:
+    """Own shaping of a lower log at a dovetail: everything above the plane
+    ``z = z0 - ta * a - tb * b`` inside the crossing footprint is removed.
+
+    ``a`` is the distance from the corner point along ``e_lo`` (the lower
+    log's axis, towards its end), ``b`` along ``e_up`` (the upper log's axis,
+    towards its end). The footprint is ``a0 <= a <= a1``, ``b0 <= b <= b1``.
+    ``s0``/``s1`` bound it along the lower log's own axis. ``lift`` raises
+    the plane when the removal is taken off a tool (notch gap).
+    """
+
+    upper: LogKey
+    corner: int
+    point: Tuple[float, float]
+    e_lo: Tuple[float, float]
+    e_up: Tuple[float, float]
+    z0: float
+    ta: float
+    tb: float
+    a0: float
+    a1: float
+    b0: float
+    b1: float
+    s0: float
+    s1: float
+    lift: float = 0.0
+
+    def z_at(self, a: float, b: float, as_tool: bool = False) -> float:
+        return self.z0 - self.ta * a - self.tb * b + (self.lift if as_tool else 0.0)
+
+    def corners_plan(self):
+        """Footprint corners in plan with their (a, b), counter-clockwise in (a, b)."""
+        px, py = self.point
+        out = []
+        for a, b in ((self.a0, self.b0), (self.a1, self.b0), (self.a1, self.b1),
+                     (self.a0, self.b1)):
+            out.append(((px + a * self.e_lo[0] + b * self.e_up[0],
+                         py + a * self.e_lo[1] + b * self.e_up[1]), a, b))
+        return out
+
+
+@dataclass(frozen=True)
 class Cut:
     """Remove (part of) the ``lower`` log, as shaped, from the ``upper`` log.
 
@@ -288,7 +352,54 @@ class Cut:
     gap: float = 0.0
 
 
-Removal = object  # Neck or TopHak
+@dataclass(frozen=True)
+class Opening:
+    """A door, window or plain opening through one wall (input).
+
+    ``offset`` is measured along the wall axis from the wall's start point
+    (its plan corner) to the near side of the opening; ``sill`` is the
+    bottom above the base plane. ``slot_width``/``slot_depth`` > 0 cut a
+    vertical slot (keyway) into every log end at both jambs, centred on the
+    axis, for a spline or jamb post the logs can settle along (ILBA 5.D:
+    "Both sides of each opening shall be keyed vertically"; Gott: "spline
+    notches are cut 1-1/2 inches wide and 4 inches deep"; Norwegian
+    *beitski*, Swedish *gåt*).
+    """
+
+    wall: int
+    offset: float
+    width: float
+    sill: float
+    height: float
+    slot_width: float = 0.0
+    slot_depth: float = 0.0
+    name: str = ""
+
+
+@dataclass(frozen=True)
+class BoxCut:
+    """Own removal: a box in a log's frame, ``s`` along the axis, ``u``
+    lateral, ``v`` vertical (both relative to the axis). Openings and their
+    jamb slots."""
+
+    s0: float
+    s1: float
+    v0: float
+    v1: float
+    u0: float = -math.inf
+    u1: float = math.inf
+    what: str = "opening"
+
+
+Removal = object  # Neck, TopHak, PlaneHak or BoxCut
+
+#: ILBA 2000, 5.F: openings at least 25.4 cm (10 in) plus half the log
+#: diameter from the centreline of an intersecting wall.
+ILBA_OPENING_CLEARANCE = 254.0
+#: Wood left above or below an opening in a log it cuts, below which the
+#: planner warns (K3-Cottage's "Minimum residue of sawcut" idea).
+MIN_RESIDUE = 40.0
+
 
 
 @dataclass
@@ -305,9 +416,17 @@ class NotchPlan:
         return self.removals.get(key(log), [])
 
     def tool_removals(self, cut: Cut) -> List[Removal]:
-        """The lower log's own removals that fall inside the tool span."""
+        """The lower log's own removals that fall inside the tool span.
+
+        Opening boxes and slots are left out: a tool that keeps more than
+        the lower log only removes more from the upper one (never causes
+        interference), and logs are grooved and notched along their whole
+        length before openings are sawn, so the header over a door keeps its
+        full groove.
+        """
         return [r for r in self.removals.get(cut.lower, [])
-                if r.s1 > cut.s0 + EPS and r.s0 < cut.s1 - EPS]
+                if not isinstance(r, BoxCut)
+                and r.s1 > cut.s0 + EPS and r.s0 < cut.s1 - EPS]
 
     @property
     def all_cuts(self) -> List[Cut]:
@@ -329,6 +448,19 @@ def _axis_param(log: Log, p: Tuple[float, float]) -> float:
     return ((p[0] - log.start[0]) * dx + (p[1] - log.start[1]) * dy) / L
 
 
+def _outward(log: Log, c) -> Tuple[float, float]:
+    """Unit plan vector along ``log``'s axis, pointing to its end past corner ``c``."""
+    dx, dy = log.end[0] - log.start[0], log.end[1] - log.start[1]
+    L = math.hypot(dx, dy)
+    ux, uy = dx / L, dy / L
+    if log.start_corner == c.index and log.end_corner != c.index:
+        return (-ux, -uy)
+    if log.end_corner == c.index:
+        return (ux, uy)
+    # Mid-log crossing (T-junction host): not used by dovetails.
+    return (ux, uy)
+
+
 def neck_hexagon(diameter: float, course_height: float,
                  neck_width_factor: float = DEFAULT_NECK_WIDTH_FACTOR) -> Hexagon:
     """The Nordic knut neck for equal round logs.
@@ -347,7 +479,9 @@ def neck_hexagon(diameter: float, course_height: float,
 def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
                  long_groove: bool = True, notch_top_depth: float = 0.0,
                  neck_width_factor: float = DEFAULT_NECK_WIDTH_FACTOR,
-                 notch_gap: float = 0.0) -> NotchPlan:
+                 notch_gap: float = 0.0,
+                 dovetail_slope: float = DEFAULT_DOVETAIL_SLOPE,
+                 openings=()) -> NotchPlan:
     """Every cut and own removal for every log of ``layout``, plus warnings.
 
     ``notch_top_depth`` is K3-Cottage's ``hUp`` for the saddle: how much of
@@ -373,6 +507,7 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
             "corners are cut by shape (saddle rule) instead"
         )
         notch_type = NOTCH_SADDLE
+    dove_t = math.tan(math.radians(max(0.0, min(float(dovetail_slope), 45.0))))
 
     def add(c: Cut) -> None:
         plan.cuts.setdefault(c.upper, []).append(c)
@@ -489,6 +624,30 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
                 for lg in w_self.logs:
                     s0, s1 = span(lg, other, 0.0)
                     remove(key(lg), Neck(c.index, s0, s1, hexagon))
+        dove = notch_type in DOVETAILS
+        if dove and c.kind == "tee":
+            plan.warnings.append(
+                f"junction {c.index}: dovetails are built for corners only; the interior "
+                "wall is joined by shape instead")
+            dove = False
+        if dove and abs(abs(c.angle_deg) - 90.0) > 1e-3:
+            plan.warnings.append(
+                f"corner {c.index}: dovetails are built for right angles only "
+                f"(this corner turns {c.angle_deg:.1f} degrees); cut by shape instead"
+            )
+            dove = False
+        if dove and wa.logs and wb.logs:
+            # Steepest drop of the plane across the footprint must stay inside
+            # the H/2 overlap band (H/4 either side of the meeting level).
+            w = max(wa.logs[0].half_width, wb.logs[0].half_width)
+            drop = dove_t * w * (2 if notch_type == NOTCH_DOVETAIL else 1)
+            band = (min(wa.logs[0].section.height, wb.logs[0].section.height) - H / 2) / 2
+            if drop > band + EPS:
+                plan.warnings.append(
+                    f"corner {c.index}: dovetail slope drops {drop:.0f} mm across the "
+                    f"corner, more than the {band:.0f} mm the crossing overlap allows; "
+                    "the joint will flatten out at its edges (use a smaller slope)"
+                )
         for la in wa.logs:
             for lb in wb.logs:
                 if abs(la.z - lb.z) <= EPS:
@@ -498,6 +657,27 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
                 if not _overlap(lo, up):
                     continue
                 s0, s1 = span(lo, up, _SADDLE_MARGIN * lo.section.bound * 2)
+                if dove:
+                    e_lo = _outward(lo, c)
+                    e_up = _outward(up, c)
+                    w_lo, w_up = lo.half_width, up.half_width
+                    m = 0.25 * max(w_lo, w_up)
+                    full = notch_type == NOTCH_DOVETAIL
+                    # Footprint: along the lower log from the upper log's inner
+                    # face to past its (flush) end; across, the lower log's width.
+                    a0, a1 = -w_up, w_up + m
+                    b0, b1 = -w_lo - m, w_lo + m
+                    sc = _axis_param(lo, c.point)
+                    sgn = 1.0 if e_lo[0] * (lo.end[0] - lo.start[0]) + \
+                        e_lo[1] * (lo.end[1] - lo.start[1]) > 0 else -1.0
+                    f0, f1 = sorted((sc + sgn * a0, sc + sgn * a1))
+                    z_m = 0.5 * (lo.z + up.z)
+                    remove(key(lo), PlaneHak(key(up), c.index, c.point, e_lo, e_up,
+                                             z_m - gap / 2, dove_t if full else 0.0, dove_t,
+                                             a0, a1, b0, b1, max(0.0, f0), min(lo.length, f1),
+                                             gap))
+                    add(Cut(notch_type, key(up), key(lo), s0, s1, c.index))
+                    continue
                 if hexagon is not None:
                     u0, u1 = span(up, lo, 0.0)
                     f0, f1 = span(lo, up, 0.0)
@@ -522,10 +702,13 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
                 "same elevation; those crossings are not notched and still overlap"
             )
         # ILBA minimum extension past the notch edge, for each wall's logs.
-        for w_self, w_cross, proj in (
-            (wa, wb, wa.projection_end),
-            (wb, wa, wb.projection_start),
-        ):
+        if c.kind == "tee":
+            at_end = bool(wa.logs) and wa.logs[0].end_corner == c.index
+            pairs = [] if params.tee_joint == TEE_BLIND else [
+                (wa, wb, wa.projection_end if at_end else wa.projection_start)]
+        else:
+            pairs = [(wa, wb, wa.projection_end), (wb, wa, wb.projection_start)]
+        for w_self, w_cross, proj in pairs:
             if params.flush_corners:
                 continue  # ILBA 2.E.2 exempts dovetails (flush corners)
             w = 2 * w_self.logs[0].half_width if w_self.logs else params.diameter
@@ -538,4 +721,54 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
                 f"below ILBA's minimum of {ILBA_MIN_EXTENSION:.0f} mm "
                 "(increase the projection)"
             )
+    for op in openings:
+        _plan_opening(layout, plan, op)
     return plan
+
+
+def _plan_opening(layout: Layout, plan: NotchPlan, op: Opening) -> None:
+    label = op.name or f"opening in wall {op.wall}"
+    if not 0 <= op.wall < len(layout.walls):
+        plan.warnings.append(f"{label}: wall {op.wall} does not exist; ignored")
+        return
+    if op.width <= 0 or op.height <= 0:
+        plan.warnings.append(f"{label}: width and height must be positive; ignored")
+        return
+    wall = layout.walls[op.wall]
+    base = layout.params.base
+    a0, a1 = op.offset, op.offset + op.width
+    z0, z1 = base + op.sill, base + op.sill + op.height
+    if a0 < 0 or a1 > wall.axis_length:
+        plan.warnings.append(
+            f"{label}: runs past the wall axis (0 to {wall.axis_length:.0f} mm)")
+    # ILBA 5.F clearance from any intersecting wall's centreline.
+    need = ILBA_OPENING_CLEARANCE + layout.params.diameter / 2.0
+    ends = [0.0 if wall.logs and wall.logs[0].start_corner is not None else None,
+            wall.axis_length if wall.logs and wall.logs[0].end_corner is not None else None]
+    ends += list(getattr(wall, "junctions", []))
+    close = [e for e in ends if e is not None
+             and (min(abs(a0 - e), abs(a1 - e)) < need - EPS or a0 < e < a1)]
+    if close:
+        plan.warnings.append(
+            f"{label}: closer than ILBA's 25.4 cm + D/2 = {need:.0f} mm to an intersecting "
+            "wall's centreline (5.F)")
+    if z1 > wall.top + EPS or z0 < base - EPS:
+        plan.warnings.append(f"{label}: extends above the wall top or below its base")
+    hw = op.slot_width / 2.0
+    for lg in wall.logs:
+        if lg.top <= z0 + EPS or lg.bottom >= z1 - EPS:
+            continue
+        # axis parameter of the wall start point on this log (its projection)
+        s_w = _axis_param(lg, wall.start)
+        s0, s1 = s_w + a0, s_w + a1
+        v0, v1 = z0 - lg.z, z1 - lg.z
+        k = key(lg)
+        plan.removals.setdefault(k, []).append(BoxCut(s0, s1, v0, v1))
+        for res, where in ((z0 - lg.bottom, "below"), (lg.top - z1, "above")):
+            if 0 < res < MIN_RESIDUE - EPS:
+                plan.warnings.append(
+                    f"{label}: log {lg.course} keeps only {res:.0f} mm {where} the opening "
+                    "(set the sill/height on a course line, or remove that sliver)")
+        if op.slot_width > 0 and op.slot_depth > 0:
+            for sa, sb in ((s0 - op.slot_depth, s0), (s1, s1 + op.slot_depth)):
+                plan.removals[k].append(BoxCut(sa, sb, v0, v1, -hw, hw, "slot"))

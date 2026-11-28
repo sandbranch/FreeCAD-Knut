@@ -64,6 +64,20 @@ floor plan and cuts the corner notches and lateral grooves automatically.
     underside; the haks of two crossing logs meet midway between their
     axes. `NeckWidthFactor` sets the neck's middle width (see the table
     below).
+  * *Dovetail (full)* and *Half dovetail* (square, hewn and two-sided
+    logs): log ends stop flush with the crossing wall's outer face (no
+    projection), and each crossing meets on one sloped plane. Full: the
+    plane falls both towards the lower log's outer face and towards the
+    upper log's end, so every tail has compound slopes on top and
+    underside. Half: it falls only towards the lower log's outer face, so
+    tops slope across the log and undersides along it (Stonehouse: "the
+    half dovetail notch has only a single angle running across the width of
+    the tail on the upper side and along the length of the underside").
+    Water runs out of the joint, and each log is locked against being
+    pulled out along its axis. `DovetailSlope` (default 15 degrees, about
+    Stonehouse's "notch drop"; Gott uses 1:3). Right-angled corners only;
+    a skewed corner or a T-junction falls back to by-shape with a warning,
+    as does a slope too steep for the crossing overlap.
   * *None* leaves the logs overlapping as in step 1.
 * **Notch gap** (`NotchGap`, default 0 = scribed tight): a vertical gap left
   in every corner joint. For the Nordic knut and a saddle with `hUp` it is
@@ -90,6 +104,12 @@ floor plan and cuts the corner notches and lateral grooves automatically.
   `sqrt(D^2 - 63^2)` (63 mm width), 231.8 to 241.9 mm for D 250; the
   default 235 mm gives an 85 mm wide, 15 mm deep groove and leaves 117.5 mm
   (more than D/3) uncut at the notch.
+
+![Full dovetail corner on square logs](docs/images/knut_dovetail_corner.png)
+
+![Full dovetail: corner column pulled apart](docs/images/knut_dovetail_exploded.png)
+
+![Half dovetail: corner column pulled apart](docs/images/knut_halfdovetail_exploded.png)
 
 ![Nordic knut corner](docs/images/knut_nordic_corner.png)
 
@@ -135,12 +155,12 @@ taper, settling.
 
 ### Notch types per profile
 
-| Profile | Saddle (by shape) | Nordic knut | None |
-| --- | --- | --- | --- |
-| Round | yes (round notch) | yes | yes |
-| D-log | yes | yes, warns if the flat face cuts into the neck | yes |
-| Round on two sides | yes | yes, warns if the faces are narrower than the neck (Björk: the sides of a hewn log "cannot be narrower than the width of the hexagon's corners") | yes |
-| Square / hewn | yes: a boxed lap (K3-Cottage "notch by shape", "for walls and beams of any material") | refused: the neck is bound to the round top and bottom | yes |
+| Profile | Saddle (by shape) | Nordic knut | Dovetail, half dovetail | None |
+| --- | --- | --- | --- | --- |
+| Round | yes (round notch) | yes | refused: needs flat faces | yes |
+| D-log | yes | yes, warns if the flat face cuts into the neck | refused: round outside | yes |
+| Round on two sides | yes | yes, warns if the faces are narrower than the neck (Björk: the sides of a hewn log "cannot be narrower than the width of the hexagon's corners") | yes (Gott's Appalachian logs: "hewn only on the two faces, with the tops and bottoms left rounded") | yes |
+| Square / hewn | yes: a boxed lap (K3-Cottage "notch by shape", "for walls and beams of any material") | refused: the neck is bound to the round top and bottom | yes | yes |
 
 ### How notching works
 
@@ -230,6 +250,30 @@ FUSE), with the screenshot tests under xvfb.
   "Marking Notches" (p. 146): joint Type 1 "by shape: crossing logs are cut
   according to the shape of each other ... for walls and beams of any
   material".
+* D. Stonehouse, *Getting to Know the Dovetail Notch*, BC Log School,
+  Lesson 2.21 (2020):
+  https://bclogschool.com/wp-content/uploads/2020/10/Lesson-2.21-Getting-to-Know-the-Dovetail-Notch.pdf
+  Upper face "cut with a slope always running to the exterior face of the
+  log (and the building)"; lower face "always cut with a slope running
+  towards the end of the log"; the full dovetail has angled cuts "in both
+  the length and width planes on both the upper and lower sides"; "Notch
+  drop is approximately 15 degrees".
+* P. Gott's Appalachian hewn log method, *Mother Earth News*,
+  https://www.motherearthnews.com/diy/building-the-traditional-hewn-log-home-zmaz85jazgoe/ :
+  "the top notch slopes downward from the inside to the outside face, while
+  the bottom notch slopes up and in"; half dovetail pitch 1:3; logs "hewn
+  only on the two faces, with the tops and bottoms left rounded"; 2 by 4
+  splines in "spline notches ... 1-1/2 inches wide and 4 inches deep" at
+  openings, so the logs can settle along them.
+* ILBA glossary: "Dovetail Notch: Log ends cut into a fan appearance
+  resembling a dove's spread tail"; "Half Dovetail Notch: Log end where one
+  side only is sloped". ILBA 2000, 2.E.2 and 3.B.5 exempt dovetails from
+  the extension and uncut rules.
+* Store norske leksikon, *sinkelaft*: the log ends are joined with
+  "sinking og kuttet i flukt med veggens ytterside" (flush, no projection).
+  https://snl.no/sinkelaft . KHM Nomina Rerum Mediaevalium, *Laftehals*,
+  entry 12: Norwegian "sink laft", Swedish "laxknut", Finnish
+  "lohenpyrstö" (equivalent terms). No Nordic source found gives a slope.
 * Björk 2021 (below), section 2.1.3 "Knuten i rundtimmer och timmer med
   bilade sidor": the neck dimensions are the same for round and hewn logs,
   and "det bilade timrets sidor inte kan vara smalare än bredden på

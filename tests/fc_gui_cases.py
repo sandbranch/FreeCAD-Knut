@@ -30,6 +30,15 @@ def cases():
         "square": dict(points=rect, kw=dict(LogCount=6, Profile="Square / hewn")),
         "squarewane": dict(points=rect, kw=dict(LogCount=6, Profile="Square / hewn",
                                                  Wane=True)),
+        "dovetail": dict(points=rect, kw=dict(LogCount=6, Profile="Square / hewn",
+                                               NotchType="Dovetail (full)"),
+                         shots=["corner", "corner_in", "exploded"]),
+        "halfdovetail": dict(points=rect, kw=dict(LogCount=6, Profile="Square / hewn",
+                                                   NotchType="Half dovetail"),
+                             shots=["corner", "corner_in", "exploded"]),
+        "twosideddove": dict(points=rect, kw=dict(LogCount=6, Profile="Round on two sides",
+                                                   NotchType="Dovetail (full)"),
+                             shots=["corner", "exploded"]),
     }
 
 
@@ -86,6 +95,40 @@ def shoot():
                 if shot == "corner":
                     cx, cy = case["points"][1]
                     look("corner", (cx, cy, 700), (cx + 5000, cy - 5000, 3500), 2200)
+                elif shot == "corner_in":
+                    # The same corner from the other face (wall 1 side, looking -y... +x)
+                    cx, cy = case["points"][1]
+                    look("corner_in", (cx, cy, 700), (cx + 6000, cy + 1500, 2500), 2200)
+                elif shot == "exploded":
+                    # Corner column of walls 0 and 1 cut to the corner, each piece
+                    # lifted by its stacking order (cf. Bjork 2021 Fig. 6).
+                    cx, cy = case["points"][1]
+                    Rb = 450.0
+                    box = Part.makeBox(2 * Rb, 2 * Rb, 4000, App.Vector(cx - Rb, cy - Rb, -10))
+                    col = [(sh, PINK) for sh in walls[0].Shape.Solids[1:4]] + \
+                          [(sh, ORANGE) for sh in walls[1].Shape.Solids[1:4]]
+                    col.sort(key=lambda t: t[0].BoundBox.ZMin)
+                    for o in doc.Objects:
+                        if o.ViewObject:
+                            o.ViewObject.Visibility = False
+                    shown = []
+                    zs = []
+                    for k, (sh, colr) in enumerate(col):
+                        c = sh.common(box)
+                        c.translate(App.Vector(0, 0, k * 200))
+                        p = doc.addObject("Part::Feature", f"Ex{k}")
+                        p.Shape = c
+                        p.ViewObject.ShapeColor = colr
+                        shown.append(p)
+                        zs.append(c.BoundBox.Center.z)
+                    doc.recompute()
+                    zc = sum(zs) / len(zs)
+                    look("exploded", (cx, cy, zc), (cx + 4000, cy - 3000, zc + 2500), 2000)
+                    for p in shown:
+                        doc.removeObject(p.Name)
+                    for o in doc.Objects:
+                        if o.ViewObject and features.is_type(o, features.LogWall):
+                            o.ViewObject.Visibility = True
                 elif shot == "iso":
                     bb = ws.Shape.BoundBox
                     c = bb.Center

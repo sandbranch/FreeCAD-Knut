@@ -1,0 +1,67 @@
+"""T-junction (interior wall) tests (no FreeCAD needed)."""
+
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from freecad.knut import notches as N  # noqa: E402
+from freecad.knut.layout import LogParams, compute_layout, rectangle  # noqa: E402
+
+D, H = 250.0, 235.0
+P = LogParams(diameter=D, course_height=H, log_count=4)
+
+
+def lay(extra, **kw):
+    p = LogParams(diameter=D, course_height=H, log_count=4, **kw)
+    return compute_layout(rectangle(6000, 4000), p, extra_walls=extra)
+
+
+def test_interior_wall_across_the_house():
+    lt = lay([((3000, 0), (3000, 4000))])
+    assert len(lt.walls) == 5
+    t = lt.walls[4]
+    assert t.interior
+    tees = [c for c in lt.corners if c.kind == "tee"]
+    assert [(c.wall_in, c.wall_out) for c in tees] == [(4, 0), (4, 2)]
+    # half a course off its hosts (walls 0 and 2 start whole)
+    assert t.half_log_start != lt.walls[0].half_log_start
+    assert lt.walls[0].junctions == [pytest.approx(3000)]
+    # through: projects past both hosts like a corner
+    assert t.projection_start == pytest.approx(D / 2 + 230)
+    assert lt.warnings == []
+
+
+def test_blind_tee_stops_at_axis():
+    lt = lay([((3000, 0), (3000, 2000))], tee_joint="blind")
+    t = lt.walls[4]
+    assert t.projection_start == 0.0 and t.projection_end == 0.0
+    assert t.logs[0].start[1] == pytest.approx(0.0)
+
+
+def test_tee_notches_cut_both_ways():
+    lt = lay([((3000, 0), (3000, 4000))])
+    plan = N.plan_notches(lt)
+    tee_ids = {c.index for c in lt.corners if c.kind == "tee"}
+    cuts = [c for c in plan.all_cuts if c.corner in tee_ids]
+    # each junction column has 2n logs (n host + n interior) alternating: 2n-1 crossings
+    assert len(cuts) == 2 * (2 * 4 - 1)
+    assert any(c.upper[0] == 4 for c in cuts) and any(c.upper[0] == 0 for c in cuts)
+    assert plan.warnings == []
+
+
+def test_free_and_parity_warnings():
+    free = lay([((1000, 1000), (2000, 1000))])
+    assert any("stands free" in w for w in free.warnings)
+    # ends on wall 0 (whole) and wall 1 (half): one junction at equal elevations
+    odd = lay([((3000, 0), (6000, 2000))])
+    assert any("same course parity" in w for w in odd.warnings)
+
+
+def test_dovetail_tee_falls_back():
+    p = dict(profile_kind="square", profile_width=200.0, flush_corners=True)
+    lt = lay([((3000, 0), (3000, 4000))], **p)
+    plan = N.plan_notches(lt, N.NOTCH_DOVETAIL)
+    assert any("corners only" in w for w in plan.warnings)

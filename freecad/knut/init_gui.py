@@ -15,7 +15,7 @@ class KnutWorkbench(Gui.Workbench):
     def Initialize(self):
         from . import commands  # noqa: F401  registers the commands
 
-        cmds = ["Knut_LogWalls", "Knut_SyncWalls"]
+        cmds = ["Knut_LogWalls", "Knut_Opening", "Knut_SyncWalls"]
         self.appendToolbar("Knut", cmds)
         self.appendMenu("Knut", cmds)
 
