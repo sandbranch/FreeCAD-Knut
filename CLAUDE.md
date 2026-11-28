@@ -147,6 +147,8 @@ A workbench to help with stacked log house construction, specifically generating
 - Model: a second `TopHak` on the lower log, the upper's hexagon section above `z_m - d` over the inner band (along the upper axis: `b <= -B/4`, b outward towards the upper log's end). The upper's tooth follows from the rule. `TopHak.u_tool` (new) narrows the band for tools, so `NotchGap` 10 gives Björk's 10 mm lateral gap at the step as well as 10 mm vertical gaps. Not at tees (plain Nordic there).
 - Verification: pytest 67 (band side, B/4 edge, depth, gap narrowing). `fc_joint_test.py`: enkelhak round house valid / zero interference / contact over 52 pairs; probes (inhak empty in the lower and filled by the upper's tooth on the inner side, tröskel wood on the outer side, wood under the inhak floor, tröskel top at the meeting level); gap 10: 10 mm open between tröskel edge and tooth, wood 8 mm either side; two-sided profile; save/reopen + InhakDepth 20. Screenshots `knut_enkelhak_exploded.png`, `knut_enkelhak_log_above.png` looked at.
 
+**Full suite:** `tests/run_freecad_tests.sh` on the committed code (1a1759d, Flatpak 1.1.4): all 8 markers OK (headless, notch, joint, profile, feature, three GUI).
+
 **Open after step 3 (next session):**
 - Step 4 proper: joint families per profile beyond the validity table (e.g. dovetail at skew corners, a dovetailed blind notch at tees as ILBA 3.C recommends, Norwegian lock on two-sided logs; no dimensions found for it yet).
 - D-log interior walls get the same flat-left section as exterior walls (both faces are "inside"); a two-sided or round choice per wall would fix it.
