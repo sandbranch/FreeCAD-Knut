@@ -3,3 +3,5 @@ __pycache__/
 .claude/settings.local.json
 *.FCStd
 *.FCBak
+tests/out/
+.pytest_cache/

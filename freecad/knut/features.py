@@ -1,0 +1,307 @@
+"""Parametric FreeCAD objects: a LogWallSet holding the plan and shared log
+parameters, and one LogWall per plan segment.
+
+The wall set is the single place where parameters live. Each LogWall links
+to its set, so FreeCAD's dependency graph recomputes every wall after the
+set changes. A wall recomputes the (cheap, pure Python) layout itself and
+builds only its own logs, so no layout state needs to be cached or saved.
+"""
+
+import os
+
+import FreeCAD as App
+import Part
+
+from . import geometry
+from .layout import DEFAULT_PROJECTION_FACTOR, LayoutError, LogParams, compute_layout, rectangle
+
+PROFILE_KINDS = ["Round"]
+NOTCH_TYPES = ["None (logs overlap)"]
+HEIGHT_MODES = ["LogCount", "WallHeight"]
+
+
+def _add(obj, kind, name, group, doc, value=None, readonly=False):
+    if name not in obj.PropertiesList:
+        obj.addProperty(kind, name, group, doc)
+        if value is not None:
+            setattr(obj, name, value)
+    if readonly:
+        obj.setEditorMode(name, 1)
+
+
+# --------------------------------------------------------------------------
+# Wall set
+# --------------------------------------------------------------------------
+
+
+class LogWallSet:
+    """Plan + shared parameters. Its own Shape is the plan axis wire."""
+
+    TYPE = "Knut::LogWallSet"
+
+    def __init__(self, obj):
+        obj.Proxy = self
+        self.setup(obj)
+
+    def setup(self, obj):
+        P = "App::Property"
+        _add(obj, P + "VectorList", "Points", "Plan",
+             "Wall axis crossings (log centre lines seen from above)")
+        _add(obj, P + "Bool", "Closed", "Plan", "Plan is a closed loop", True)
+        _add(obj, P + "Link", "Base", "Plan",
+             "Optional wire or sketch whose vertices replace Points")
+        _add(obj, P + "Length", "Diameter", "Logs", "Log diameter", 250.0)
+        _add(obj, P + "Length", "CourseHeight", "Logs",
+             "Vertical distance between log axes in one wall (K3 HRow)", 220.0)
+        _add(obj, P + "Enumeration", "HeightMode", "Logs",
+             "Drive the wall by log count or by target height")
+        if not obj.HeightMode:
+            obj.HeightMode = HEIGHT_MODES
+        _add(obj, P + "Integer", "LogCount", "Logs", "Logs per wall (HeightMode LogCount)", 12)
+        _add(obj, P + "Length", "WallHeight", "Logs",
+             "Maximum wall height (HeightMode WallHeight)", 2700.0)
+        _add(obj, P + "Bool", "HalfLogFirst", "Logs",
+             "Wall 0 starts with a half log; walls alternate around the plan", False)
+        _add(obj, P + "Bool", "AutoProjection", "Logs",
+             f"Projection past corners = {DEFAULT_PROJECTION_FACTOR} x Diameter", True)
+        _add(obj, P + "Length", "Projection", "Logs",
+             "Projection past corners when AutoProjection is off", 350.0)
+        _add(obj, P + "Length", "BaseElevation", "Logs", "Elevation of the sill plane", 0.0)
+        _add(obj, P + "Enumeration", "Profile", "Logs", "Log profile (step 3)")
+        if not obj.Profile:
+            obj.Profile = PROFILE_KINDS
+        _add(obj, P + "Enumeration", "NotchType", "Corners", "Corner notch type (step 2)")
+        if not obj.NotchType:
+            obj.NotchType = NOTCH_TYPES
+        _add(obj, P + "Integer", "ActualLogCount", "Result", "Logs per wall", readonly=True)
+        _add(obj, P + "Length", "ActualHeight", "Result",
+             "Tallest wall top above the sill plane", readonly=True)
+        _add(obj, P + "StringList", "Warnings", "Result", "Layout warnings", readonly=True)
+
+    def onDocumentRestored(self, obj):
+        obj.Proxy = self
+        self.setup(obj)
+
+    def dumps(self):
+        return None
+
+    def loads(self, state):
+        return None
+
+    __getstate__ = dumps
+    __setstate__ = loads
+
+    def execute(self, obj):
+        lay = layout_for(obj)
+        obj.ActualLogCount = lay.log_count
+        obj.ActualHeight = lay.height
+        obj.Warnings = list(lay.warnings)
+        for w in lay.warnings:
+            App.Console.PrintWarning(f"{obj.Label}: {w}\n")
+        pts = plan_points(obj)
+        z = obj.BaseElevation.Value
+        vs = [App.Vector(x, y, z) for x, y in pts]
+        if plan_closed(obj):
+            vs.append(vs[0])
+        obj.Shape = Part.makePolygon(vs)
+
+
+def plan_points(obj):
+    """Plan points and closedness for a wall set (from Base if linked)."""
+    if obj.Base:
+        shape = obj.Base.Shape
+        if not shape.Wires:
+            raise LayoutError(f"{obj.Base.Label} has no wire")
+        wire = shape.Wires[0]
+        return [(v.Point.x, v.Point.y) for v in wire.OrderedVertexes]
+    return [(v.x, v.y) for v in obj.Points]
+
+
+def plan_closed(obj):
+    if obj.Base:
+        return obj.Base.Shape.Wires[0].isClosed()
+    return bool(obj.Closed)
+
+
+def params_for(obj):
+    by_height = obj.HeightMode == "WallHeight"
+    return LogParams(
+        diameter=obj.Diameter.Value,
+        course_height=obj.CourseHeight.Value,
+        log_count=None if by_height else obj.LogCount,
+        wall_height=obj.WallHeight.Value if by_height else None,
+        half_log_first=bool(obj.HalfLogFirst),
+        projection=None if obj.AutoProjection else obj.Projection.Value,
+        base=obj.BaseElevation.Value,
+        profile_kind=obj.Profile.lower(),
+    )
+
+
+def layout_for(obj):
+    return compute_layout(plan_points(obj), params_for(obj), closed=plan_closed(obj))
+
+
+# --------------------------------------------------------------------------
+# Wall
+# --------------------------------------------------------------------------
+
+
+class LogWall:
+    """One wall of a LogWallSet: a compound of one solid per log."""
+
+    TYPE = "Knut::LogWall"
+
+    def __init__(self, obj, wall_set, index):
+        obj.Proxy = self
+        self.setup(obj)
+        obj.WallSet = wall_set
+        obj.WallIndex = index
+
+    def setup(self, obj):
+        P = "App::Property"
+        _add(obj, P + "Link", "WallSet", "Wall", "The wall set this wall belongs to")
+        _add(obj, P + "Integer", "WallIndex", "Wall", "Plan segment index", readonly=True)
+        _add(obj, P + "Bool", "HalfLogStart", "Result", "Wall starts with a half log",
+             readonly=True)
+        _add(obj, P + "Integer", "NumberOfLogs", "Result", "Logs in this wall", readonly=True)
+        _add(obj, P + "Length", "AxisLength", "Result", "Axis length between corners",
+             readonly=True)
+        _add(obj, P + "Length", "LogLength", "Result", "Log length including projections",
+             readonly=True)
+
+    def onDocumentRestored(self, obj):
+        obj.Proxy = self
+        self.setup(obj)
+
+    def dumps(self):
+        return None
+
+    def loads(self, state):
+        return None
+
+    __getstate__ = dumps
+    __setstate__ = loads
+
+    def execute(self, obj):
+        if not obj.WallSet:
+            obj.Shape = Part.Shape()
+            return
+        lay = layout_for(obj.WallSet)
+        if obj.WallIndex >= len(lay.walls):
+            App.Console.PrintWarning(
+                f"{obj.Label}: plan has only {len(lay.walls)} walls; run Knut sync\n"
+            )
+            obj.Shape = Part.Shape()
+            return
+        wall = lay.walls[obj.WallIndex]
+        obj.HalfLogStart = wall.half_log_start
+        obj.NumberOfLogs = len(wall.logs)
+        obj.AxisLength = wall.axis_length
+        obj.LogLength = wall.logs[0].length if wall.logs else 0.0
+        obj.Shape = geometry.wall_shape(wall)
+
+
+# --------------------------------------------------------------------------
+# View providers (GUI only)
+# --------------------------------------------------------------------------
+
+WOOD = (0.76, 0.56, 0.33)
+ICON_PATH = os.path.join(os.path.dirname(__file__), "resources", "icons", "knut.svg")
+
+
+class ViewProviderLogWallSet:
+    def __init__(self, vobj):
+        vobj.Proxy = self
+
+    def attach(self, vobj):
+        self.Object = vobj.Object
+
+    def claimChildren(self):
+        return walls_of(self.Object)
+
+    def getIcon(self):
+        return ICON_PATH
+
+    def dumps(self):
+        return None
+
+    def loads(self, state):
+        return None
+
+    __getstate__ = dumps
+    __setstate__ = loads
+
+
+class ViewProviderLogWall:
+    def __init__(self, vobj):
+        vobj.Proxy = self
+
+    def attach(self, vobj):
+        self.Object = vobj.Object
+
+    def dumps(self):
+        return None
+
+    def loads(self, state):
+        return None
+
+    __getstate__ = dumps
+    __setstate__ = loads
+
+
+# --------------------------------------------------------------------------
+# Factory helpers
+# --------------------------------------------------------------------------
+
+
+def is_type(obj, cls):
+    return getattr(getattr(obj, "Proxy", None), "TYPE", None) == cls.TYPE
+
+
+def walls_of(wall_set):
+    walls = [o for o in wall_set.InList if is_type(o, LogWall) and o.WallSet == wall_set]
+    return sorted(walls, key=lambda o: o.WallIndex)
+
+
+def sync_walls(wall_set):
+    """Make sure there is exactly one LogWall per plan segment."""
+    doc = wall_set.Document
+    n = len(layout_for(wall_set).walls)
+    walls = walls_of(wall_set)
+    for w in walls[n:]:
+        doc.removeObject(w.Name)
+    for i in range(len(walls), n):
+        w = doc.addObject("Part::FeaturePython", "LogWall")
+        LogWall(w, wall_set, i)
+        w.Label = f"{wall_set.Label}_Wall{i}"
+        if App.GuiUp:
+            ViewProviderLogWall(w.ViewObject)
+            w.ViewObject.ShapeColor = WOOD
+    return walls_of(wall_set)
+
+
+def make_wall_set(points=None, base=None, closed=True, doc=None, **params):
+    """Create a LogWallSet plus its walls and recompute.
+
+    ``params`` may set any LogWallSet property by name, e.g. Diameter=250,
+    LogCount=12, HalfLogFirst=True.
+    """
+    doc = doc or App.ActiveDocument or App.newDocument("LogHouse")
+    obj = doc.addObject("Part::FeaturePython", "LogWallSet")
+    LogWallSet(obj)
+    if base is not None:
+        obj.Base = base
+    else:
+        pts = points if points is not None else rectangle(6000, 4000)
+        obj.Points = [App.Vector(x, y, 0) for x, y in pts]
+        obj.Closed = closed
+    for k, v in params.items():
+        setattr(obj, k, v)
+    if App.GuiUp:
+        ViewProviderLogWallSet(obj.ViewObject)
+        obj.ViewObject.LineColor = (0.2, 0.2, 0.2)
+        obj.ViewObject.Visibility = False  # plan axis wire sits inside the logs
+    doc.recompute()
+    sync_walls(obj)
+    doc.recompute()
+    return obj

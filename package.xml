@@ -1,0 +1,20 @@
+<?xml version='1.0' encoding='utf-8'?>
+<package format="1" xmlns="https://wiki.freecad.org/Package_Metadata">
+  <name>Knut</name>
+  <description>Stacked log walls with automatic corner notches</description>
+  <version>0.1.0</version>
+  <date>2026-11-28</date>
+  <maintainer email="david@katalystnord.com">David</maintainer>
+  <license file="LICENSE">LGPL-2.1-or-later</license>
+  <url type="repository" branch="main">https://github.com/sandbranch/FreeCAD-Knut.git</url>
+  <icon>freecad/knut/resources/icons/knut.svg</icon>
+  <freecad-min>1.0</freecad-min>
+  <content>
+    <workbench>
+      <classname>KnutWorkbench</classname>
+      <name>Knut</name>
+      <subdirectory>./</subdirectory>
+      <description>Stacked log house walls from a floor plan</description>
+    </workbench>
+  </content>
+</package>
