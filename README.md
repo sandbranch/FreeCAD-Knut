@@ -1,8 +1,10 @@
 # Knut
 
 A FreeCAD workbench for stacked log construction (Swedish: *knut*, the
-corner joint of a log building). It generates stacked round-log walls from a
-floor plan and cuts the corner notches and lateral grooves automatically.
+corner joint of a log building). It generates stacked log walls from a
+floor plan and cuts the corner notches and lateral grooves automatically,
+for round, D-log, two-sided and square/hewn logs, with doors, windows and
+interior walls.
 
 ![6 x 4 m log wall set, 12 logs per wall](docs/images/knut_iso.png)
 
