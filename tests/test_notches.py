@@ -135,16 +135,30 @@ def test_groove_width_warning():
 
 
 def test_projection_warning_below_ilba():
-    # Default 1.4 D = 350; extension past notch edge = 350 - 125 = 225 < 230
-    plan = N.plan_notches(lay_rect())
+    # 1.4 D = 350; extension past notch edge = 350 - 125 = 225 < 230
+    plan = N.plan_notches(lay_rect(projection_mode="factor"))
     assert sum("ILBA's minimum" in w for w in plan.warnings) == 4
-    plan = N.plan_notches(lay_rect(projection_factor=1.5))  # 375 - 125 = 250
+    # Default ILBA mode: exactly 230 past the notch edge, no warning
+    assert not any("ILBA's minimum" in w for w in N.plan_notches(lay_rect()).warnings)
+    plan = N.plan_notches(lay_rect(projection_mode="factor", projection_factor=1.5))
     assert not any("ILBA's minimum" in w for w in plan.warnings)
     plan = N.plan_notches(lay_rect(projection=400))
     assert not any("ILBA's minimum" in w for w in plan.warnings)
     # No notches, no notch-edge warning
-    plan = N.plan_notches(lay_rect(), N.NOTCH_NONE)
+    plan = N.plan_notches(lay_rect(projection_mode="factor"), N.NOTCH_NONE)
     assert not any("ILBA's minimum" in w for w in plan.warnings)
+
+
+def test_defaults_give_no_warnings():
+    """Default LogParams pass every ILBA check, square and skewed."""
+    from freecad.knut.layout import LogParams as LP
+
+    lay = compute_layout(rectangle(6000, 4000), LP())
+    assert lay.warnings == [] and N.plan_notches(lay).warnings == []
+    a, b = 6000.0, 4000.0
+    pts = [(0, 0), (a, 0), (a + b * 0.5, b * math.sqrt(3) / 2), (b * 0.5, b * math.sqrt(3) / 2)]
+    lay = compute_layout(pts, LP())
+    assert N.plan_notches(lay).warnings == []
 
 
 def test_same_elevation_corner_is_reported_not_notched():

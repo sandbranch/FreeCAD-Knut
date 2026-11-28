@@ -13,7 +13,18 @@ import FreeCAD as App
 import Part
 
 from . import geometry, notches
-from .layout import DEFAULT_PROJECTION_FACTOR, LayoutError, LogParams, compute_layout, rectangle
+from .layout import (
+    DEFAULT_COURSE_HEIGHT,
+    DEFAULT_DIAMETER,
+    DEFAULT_PROJECTION_FACTOR,
+    PROJECTION_FACTOR,
+    PROJECTION_FIXED,
+    PROJECTION_ILBA,
+    LayoutError,
+    LogParams,
+    compute_layout,
+    rectangle,
+)
 
 PROFILE_KINDS = ["Round"]
 #: Enumeration labels shown in the property editor -> notches.NOTCH_* codes.
@@ -23,6 +34,24 @@ NOTCH_LABELS = {
 }
 NOTCH_TYPES = list(NOTCH_LABELS)
 HEIGHT_MODES = ["LogCount", "WallHeight"]
+#: ProjectionMode labels -> layout.PROJECTION_* codes.
+PROJECTION_LABELS = {
+    "ILBA minimum": PROJECTION_ILBA,
+    "Factor of D": PROJECTION_FACTOR,
+    "Fixed": PROJECTION_FIXED,
+}
+PROJECTION_MODES = list(PROJECTION_LABELS)
+
+
+def _set_enum(obj, name, items, default=None):
+    """(Re)set an enumeration's items, keeping the current value if valid."""
+    current = getattr(obj, name)
+    if list(obj.getEnumerationsOfProperty(name) or []) != list(items):
+        setattr(obj, name, list(items))
+        if current in items:
+            setattr(obj, name, current)
+        elif default is not None:
+            setattr(obj, name, default)
 
 
 def _add(obj, kind, name, group, doc, value=None, readonly=False):
@@ -55,9 +84,11 @@ class LogWallSet:
         _add(obj, P + "Bool", "Closed", "Plan", "Plan is a closed loop", True)
         _add(obj, P + "Link", "Base", "Plan",
              "Optional wire or sketch whose vertices replace Points")
-        _add(obj, P + "Length", "Diameter", "Logs", "Log diameter", 250.0)
+        _add(obj, P + "Length", "Diameter", "Logs", "Log diameter", DEFAULT_DIAMETER)
         _add(obj, P + "Length", "CourseHeight", "Logs",
-             "Vertical distance between log axes in one wall (K3 HRow)", 220.0)
+             "Vertical distance between log axes in one wall (K3 HRow). ILBA groove "
+             "rules for equal round logs need about 0.927 D to 0.968 D",
+             DEFAULT_COURSE_HEIGHT)
         _add(obj, P + "Enumeration", "HeightMode", "Logs",
              "Drive the wall by log count or by target height")
         if not obj.HeightMode:
@@ -67,13 +98,24 @@ class LogWallSet:
              "Maximum wall height (HeightMode WallHeight)", 2700.0)
         _add(obj, P + "Bool", "HalfLogFirst", "Logs",
              "Wall 0 starts with a half log; walls alternate around the plan", False)
-        _add(obj, P + "Bool", "AutoProjection", "Logs",
-             "Projection past corners = ProjectionFactor x Diameter", True)
+        migrate_auto = None
+        if ("AutoProjection" in obj.PropertiesList
+                and "ProjectionMode" not in obj.PropertiesList):
+            # Files from step 1/2: AutoProjection True meant ProjectionFactor x D.
+            migrate_auto = bool(obj.AutoProjection)
+        _add(obj, P + "Enumeration", "ProjectionMode", "Logs",
+             "How far logs run past corners. ILBA minimum: notch footprint + 230 mm "
+             "(ILBA 2000, 2.E.2; D/2 + 230 at a right angle). Factor of D: "
+             "ProjectionFactor x Diameter (K3-Cottage/GOST). Fixed: Projection")
+        _set_enum(obj, "ProjectionMode", PROJECTION_MODES, "ILBA minimum")
+        if migrate_auto is not None:
+            obj.ProjectionMode = "Factor of D" if migrate_auto else "Fixed"
+            obj.removeProperty("AutoProjection")
         _add(obj, P + "Float", "ProjectionFactor", "Logs",
-             "Projection as a multiple of the diameter when AutoProjection is on "
+             "Projection as a multiple of the diameter in ProjectionMode 'Factor of D' "
              f"(K3-Cottage/GOST: {DEFAULT_PROJECTION_FACTOR})", DEFAULT_PROJECTION_FACTOR)
         _add(obj, P + "Length", "Projection", "Logs",
-             "Projection past corners when AutoProjection is off", 350.0)
+             "Projection past corners in ProjectionMode 'Fixed'", 355.0)
         _add(obj, P + "Length", "BaseElevation", "Logs", "Elevation of the sill plane", 0.0)
         _add(obj, P + "Enumeration", "Profile", "Logs", "Log profile (step 3)")
         if not obj.Profile:
@@ -81,11 +123,7 @@ class LogWallSet:
         _add(obj, P + "Enumeration", "NotchType", "Corners",
              "Corner notch type. Saddle: cup on the underside of the upper log, "
              "scribed to the crossing log below")
-        current = obj.NotchType
-        if list(obj.getEnumerationsOfProperty("NotchType") or []) != NOTCH_TYPES:
-            obj.NotchType = NOTCH_TYPES
-            if current in NOTCH_TYPES:
-                obj.NotchType = current
+        _set_enum(obj, "NotchType", NOTCH_TYPES)
         _add(obj, P + "Bool", "LongGroove", "Corners",
              "Lateral groove along each log's underside, scribed to the log below", True)
         _add(obj, P + "Integer", "ActualLogCount", "Result", "Logs per wall", readonly=True)
@@ -142,13 +180,15 @@ def plan_closed(obj):
 
 def params_for(obj):
     by_height = obj.HeightMode == "WallHeight"
+    mode = PROJECTION_LABELS.get(obj.ProjectionMode, PROJECTION_ILBA)
     return LogParams(
         diameter=obj.Diameter.Value,
         course_height=obj.CourseHeight.Value,
         log_count=None if by_height else obj.LogCount,
         wall_height=obj.WallHeight.Value if by_height else None,
         half_log_first=bool(obj.HalfLogFirst),
-        projection=None if obj.AutoProjection else obj.Projection.Value,
+        projection=obj.Projection.Value if mode == PROJECTION_FIXED else None,
+        projection_mode=mode,
         projection_factor=float(obj.ProjectionFactor),
         base=obj.BaseElevation.Value,
         profile_kind=obj.Profile.lower(),

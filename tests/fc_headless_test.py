@@ -65,7 +65,8 @@ try:
     check(abs(ws.ActualHeight.Value - expect_h) < 1e-6, "ActualHeight property")
     check([w.HalfLogStart for w in walls] == [False, True, False, True], "half-log alternation")
     shape0 = walls[0].Shape
-    check(abs(shape0.BoundBox.XLength - (6000 + 2 * 1.4 * D)) < 1e-6,
+    # Default ProjectionMode "ILBA minimum": D/2 + 230 past each corner
+    check(abs(shape0.BoundBox.XLength - (6000 + 2 * (D / 2 + 230))) < 1e-6,
           f"wall 0 length with projections {shape0.BoundBox.XLength:.1f}")
     half = walls[1].Shape.Solids
     bottom = min(half, key=lambda s: s.BoundBox.ZMin)
@@ -112,6 +113,27 @@ try:
     doc.recompute()
     w2 = features.walls_of(ws2)
     check(len(w2) == 6 and all(len(w.Shape.Solids) == 5 for w in w2), "reload + edit works")
+
+    App.closeDocument(doc.Name)
+
+    # Files saved by step 1/2 code (AutoProjection bool, CourseHeight 220)
+    # open with their geometry unchanged: AutoProjection becomes ProjectionMode.
+    for name, mode, length in (("step2_factor", "Factor of D", 3000 + 2 * 1.4 * 250),
+                               ("step2_fixed", "Fixed", 3000 + 2 * 400)):
+        doc = App.openDocument(os.path.join(ROOT, "tests", "data", name + ".FCStd"))
+        ws3 = [o for o in doc.Objects if features.is_type(o, features.LogWallSet)][0]
+        check("AutoProjection" not in ws3.PropertiesList, f"{name}: AutoProjection migrated")
+        check(ws3.ProjectionMode == mode, f"{name}: ProjectionMode {ws3.ProjectionMode}")
+        check(abs(ws3.CourseHeight.Value - 220) < 1e-9, f"{name}: CourseHeight kept at 220")
+        for o in doc.Objects:
+            o.touch()
+        doc.recompute()
+        w3 = features.walls_of(ws3)
+        got = w3[0].Shape.BoundBox.XLength
+        check(abs(got - length) < 1e-6, f"{name}: log length unchanged after recompute ({got:.1f})")
+        check(all(w.Shape.isValid() and len(w.Shape.Solids) == 3 for w in w3),
+              f"{name}: walls valid")
+        App.closeDocument(doc.Name)
 
     log("KNUT_HEADLESS_OK")
 except Exception:

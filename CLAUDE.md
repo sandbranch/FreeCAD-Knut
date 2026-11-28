@@ -1,19 +1,19 @@
-# Knut Workbench — FreeCAD Workbench
+# Knut Workbench: FreeCAD Workbench
 
 ## Scope
 A workbench to help with stacked log house construction, specifically generating corner knot geometries automatically.
 
 ## Benchmarks
-- **K3-Cottage** — commercial CAD/CAM, round-log/timber-frame/double-wall log construction. Parametric log profiles + automated corner joinery with a swappable notch-type parameter (round notch, dovetail, Norwegian lock, "warm corner"). Closest direct analog to this workbench's scope. `../FreeCAD-Knut-ref/K3-Cottage/`
-- **cadwork** — log-homes module, round/D-log/oval profiles, automated lap/slot/dado, CNC export. Same vendor as Mortise's benchmark, extended to logs.
-- **Hundegger CAMBIUM** — CAM-only, drives log-corner cutting on K2 machines; fabrication-end reference, not a design tool.
-- `freecad.log_cabin` (Mark Penner) — the one FreeCAD attempt with real stacked-log-wall logic (wall height/log count/half-log-start parametrization). Repos now inaccessible — known to have existed, nothing to pull from it directly.
+- **K3-Cottage**: commercial CAD/CAM, round-log/timber-frame/double-wall log construction. Parametric log profiles + automated corner joinery with a swappable notch-type parameter (round notch, dovetail, Norwegian lock, "warm corner"). Closest direct analog to this workbench's scope. `../FreeCAD-Knut-ref/K3-Cottage/`
+- **cadwork**: log-homes module, round/D-log/oval profiles, automated lap/slot/dado, CNC export. Same vendor as Mortise's benchmark, extended to logs.
+- **Hundegger CAMBIUM**: CAM-only, drives log-corner cutting on K2 machines; fabrication-end reference, not a design tool.
+- `freecad.log_cabin` (Mark Penner): the one FreeCAD attempt with real stacked-log-wall logic (wall height/log count/half-log-start parametrization). Repos now inaccessible; known to have existed, nothing to pull from it directly.
 
 ## Development Pathway
 1. **Stacked log wall generation** from a simple floor-plan-like input (wall height, log count, single profile). `freecad.log_cabin`'s known parametrization (height/log-count/half-log-start) is a reasonable minimal starting model to work from conceptually.
-2. **Corner knot/notch geometry generation, automatic** — the core named functionality. K3-Cottage's swappable notch-type taxonomy (round notch, dovetail, Norwegian lock, warm corner) is the concrete reference to benchmark against. Structural literature (saddle-notch joints ~4x stiffer than dovetail) can help prioritize which notch types to build first.
-3. **Log profile system** (broad-axe hewn, round-on-two-sides, square, round-on-all-sides) as a swappable parameter on the beam object, decoupled from wall-generation logic — matching cadwork/K3-Cottage's profile-driven approach.
-4. **Corner joint families mapped across profile types** — a notch behaves differently on a round log vs. a squared one; this is the hardest integration point, tackled last once both the notch generator and profile system exist independently.
+2. **Corner knot/notch geometry generation, automatic**: the core named functionality. K3-Cottage's swappable notch-type taxonomy (round notch, dovetail, Norwegian lock, warm corner) is the concrete reference to benchmark against. Structural literature (saddle-notch joints ~4x stiffer than dovetail) can help prioritize which notch types to build first.
+3. **Log profile system** (broad-axe hewn, round-on-two-sides, square, round-on-all-sides) as a swappable parameter on the beam object, decoupled from wall-generation logic: matching cadwork/K3-Cottage's profile-driven approach.
+4. **Corner joint families mapped across profile types**: a notch behaves differently on a round log vs. a squared one; this is the hardest integration point, tackled last once both the notch generator and profile system exist independently.
 
 ## Status
 
@@ -94,3 +94,10 @@ A workbench to help with stacked log house construction, specifically generating
 - K3's `hUp` (split the notch between the top of the lower log and the bottom of the upper) as a parameter, which also covers the Nordic double hak in a simple form.
 - Extension warning uses the farthest notch edge (at the log side) for skewed corners; ILBA does not say which edge.
 - The groove seam: the tool cylinder's seam edge shows as a line in the middle of the groove (cosmetic).
+
+### Step 2b (2026-11-28): ILBA-compliant defaults (David's decision)
+
+- `CourseHeight` default 220 -> **235** for D 250 (`layout.DEFAULT_COURSE_HEIGHT`). For equal round logs the ILBA window is `H >= D sqrt(1 - (3/8)^2) = 0.927 D` (2.D.4, 231.8 mm) and `H <= sqrt(D^2 - 63^2)` (2.D.3, 241.9 mm); 235 has margin both ways: groove 85 mm wide, 15 mm deep, H/2 = 117.5 uncut (>= D/3). 0.93 D = 232.5 would sit 0.7 mm from the width limit, so not used. CourseHeight stays an independent length (not a factor of D), as in K3.
+- `ProjectionMode` enum replaces `AutoProjection`: "ILBA minimum" (default; per corner `notch_half_extent(D, D, angle) + 230`, i.e. `D/2 + 230` = 355 at 90 degrees, so 2.E.2 passes exactly also on skewed plans), "Factor of D" (`ProjectionFactor` x D, K3/GOST 1.4) and "Fixed" (`Projection`, default now 355). `notch_half_extent` and `ILBA_MIN_EXTENSION` moved to `layout.py` (re-exported by `notches`). `LogParams.projection_mode`; giving `projection` still means fixed.
+- Migration: `LogWallSet.setup()` (also run from `onDocumentRestored`) converts an old `AutoProjection` (True -> "Factor of D", False -> "Fixed") and removes it. Old files keep their stored CourseHeight. `_set_enum()` re-sets enumeration lists on restore keeping the value. Fixtures `tests/data/step2_factor.FCStd` / `step2_fixed.FCStd` were saved by the step 2 code (commit 558b792) and are opened by `fc_headless_test.py`: mode migrated, CourseHeight 220 kept, log lengths 3700 / 3800 unchanged after recompute. `.gitignore` excepts `tests/data/*.FCStd`.
+- Verification: pytest 36 passed (new: default projection = 355, angle-following ILBA projection, factor/fixed modes, default course height window, defaults give zero warnings square and 60/120). FreeCAD: default house `make_wall_set()` has `Warnings == []`, 136 overlapping pairs, 0.0000 mm^3 interference, all valid; old checks (H 220 + "Factor of D") still give the groove and extension warnings; headless, notch and GUI tests all OK.

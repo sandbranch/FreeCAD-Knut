@@ -81,7 +81,7 @@ try:
     # --- Rectangle, notches off: the step 1 overlap is there -----------------
     t0 = time.time()
     ws = features.make_wall_set(rectangle(6000, 4000), doc=doc, Diameter=D,
-                                CourseHeight=H, LogCount=N,
+                                CourseHeight=H, LogCount=N, ProjectionMode="Factor of D",
                                 NotchType="None (logs overlap)", LongGroove=False)
     log(f"time build no notches {time.time() - t0:.2f}s")
     walls = features.walls_of(ws)
@@ -185,6 +185,21 @@ try:
     total, _, _, _ = interference(walls)
     check(validity(walls) and all(len(w.Shape.Solids) == 4 for w in walls)
           and total < TOL_VOLUME, "reopen + edit + recompute: valid, no interference")
+    App.closeDocument(doc.Name)
+
+    # --- Default house: ILBA compliant, no warnings at all --------------------
+    doc = App.newDocument("KnutDefault")
+    t0 = time.time()
+    ws = features.make_wall_set(doc=doc)
+    log(f"time build default house {time.time() - t0:.2f}s")
+    log(f"defaults: D {ws.Diameter}, H {ws.CourseHeight}, {ws.ProjectionMode}, "
+        f"warnings {list(ws.Warnings)}")
+    check(list(ws.Warnings) == [], "default house has zero ILBA warnings")
+    walls = features.walls_of(ws)
+    check(validity(walls), "default house logs valid")
+    total, worst, pairs, tested = interference(walls)
+    log(f"default house: interference {total:.4f} mm3 over {tested} tested pairs")
+    check(total < TOL_VOLUME, f"default house: zero interference ({total:.4f} mm3)")
     App.closeDocument(doc.Name)
 
     # --- 60 / 120 degree parallelogram ---------------------------------------------

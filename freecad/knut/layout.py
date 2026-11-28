@@ -40,7 +40,47 @@ Point3 = Tuple[float, float, float]
 #: material of the project".
 DEFAULT_PROJECTION_FACTOR = 1.4
 
+#: ILBA Log Building Standards (2000), 2.E.2: log extensions at least 23 cm,
+#: "measured from the edge of the notch to the end of the log overhang".
+ILBA_MIN_EXTENSION = 230.0
+
+#: Default course height for the default 250 mm log. ILBA's groove rules
+#: bound it for equal round logs: 2.D.4 (width at most 3/8 D) needs
+#: ``H >= D sqrt(1 - (3/8)^2) = 0.927 D`` (231.8 mm), 2.D.3 (width at least
+#: 63 mm) needs ``H <= sqrt(D^2 - 63^2)`` (241.9 mm), 2.D.6 (depth at most
+#: D/4) and 3.B.4 (H/2 uncut at least D/3) are then met with room to spare.
+#: 235 mm sits inside that window with margin on both sides: groove 85 mm
+#: wide, 15 mm deep.
+DEFAULT_DIAMETER = 250.0
+DEFAULT_COURSE_HEIGHT = 235.0
+
+#: How the projection past a corner is chosen.
+#: ``ilba``: the shortest projection that meets ILBA 2.E.2 at that corner,
+#: i.e. the notch footprint reach plus 230 mm (``D/2 + 230`` at 90 degrees).
+#: ``factor``: ``projection_factor * D`` (K3-Cottage/GOST style, 1.4 D).
+#: ``fixed``: ``projection`` as given.
+PROJECTION_ILBA = "ilba"
+PROJECTION_FACTOR = "factor"
+PROJECTION_FIXED = "fixed"
+PROJECTION_MODES = (PROJECTION_ILBA, PROJECTION_FACTOR, PROJECTION_FIXED)
+
 EPS = 1e-9
+
+
+def notch_half_extent(d_self: float, d_cross: float, angle_deg: float) -> float:
+    """Farthest reach, along a log's axis, of the crossing log's footprint.
+
+    Measured from the plan crossing point. The crossing log covers a strip
+    of half width ``R_c`` about its own axis; on a log of radius ``R_s``
+    crossing it at angle ``a`` the strip reaches ``R_c / sin a`` along the
+    axis line and ``R_c / sin a + R_s |cot a|`` at the log's side. At 90
+    degrees this is just ``R_c``.
+    """
+    a = math.radians(angle_deg)
+    s = abs(math.sin(a))
+    if s < 1e-6:
+        return math.inf
+    return d_cross / 2.0 / s + d_self / 2.0 * abs(math.cos(a)) / s
 
 
 class LayoutError(ValueError):
@@ -68,11 +108,11 @@ class RoundProfile:
 class LogParams:
     """Parameters shared by every wall of a wall set."""
 
-    diameter: float = 250.0
+    diameter: float = DEFAULT_DIAMETER
     #: Vertical distance between successive log axes in one wall (K3's HRow,
     #: Vertex's "net height"). Smaller than the diameter in a scribe-fit wall,
     #: because each log is grooved to sit down over the one below.
-    course_height: float = 220.0
+    course_height: float = DEFAULT_COURSE_HEIGHT
     #: Logs per wall. Ignored when ``wall_height`` is given.
     log_count: Optional[int] = 12
     #: Target wall height above ``base``. When set, the log count is the
@@ -83,10 +123,13 @@ class LogParams:
     #: Explicit set of wall indices that start with a half log. Overrides the
     #: alternation from ``half_log_first`` when given.
     half_log_walls: Optional[Sequence[int]] = None
-    #: How far logs run past a corner axis crossing. ``None`` means
-    #: ``DEFAULT_PROJECTION_FACTOR * diameter``.
+    #: How far logs run past a corner axis crossing. Giving a value selects
+    #: ``PROJECTION_FIXED`` regardless of ``projection_mode``.
     projection: Optional[float] = None
-    #: Multiple of the diameter used when ``projection`` is None.
+    #: ``PROJECTION_ILBA`` (default), ``PROJECTION_FACTOR`` or
+    #: ``PROJECTION_FIXED`` (then ``projection`` must be given).
+    projection_mode: str = PROJECTION_ILBA
+    #: Multiple of the diameter used in ``PROJECTION_FACTOR`` mode.
     projection_factor: float = DEFAULT_PROJECTION_FACTOR
     base: float = 0.0
     #: Reserved for step 3. Only "round" exists today.
@@ -99,10 +142,28 @@ class LogParams:
         return RoundProfile(self.diameter)
 
     @property
-    def effective_projection(self) -> float:
-        if self.projection is None:
+    def resolved_projection_mode(self) -> str:
+        if self.projection is not None:
+            return PROJECTION_FIXED
+        if self.projection_mode not in PROJECTION_MODES:
+            raise LayoutError(f"unknown projection mode {self.projection_mode!r}")
+        if self.projection_mode == PROJECTION_FIXED:
+            raise LayoutError("projection mode 'fixed' needs a projection value")
+        return self.projection_mode
+
+    def projection_at(self, angle_deg: float = 90.0) -> float:
+        """Projection past a corner whose walls turn by ``angle_deg``."""
+        mode = self.resolved_projection_mode
+        if mode == PROJECTION_FIXED:
+            return float(self.projection)
+        if mode == PROJECTION_FACTOR:
             return self.projection_factor * self.diameter
-        return self.projection
+        return notch_half_extent(self.diameter, self.diameter, angle_deg) + ILBA_MIN_EXTENSION
+
+    @property
+    def effective_projection(self) -> float:
+        """Projection at a right-angled corner."""
+        return self.projection_at(90.0)
 
 
 @dataclass
@@ -321,12 +382,14 @@ def compute_layout(points: Sequence[Point2], params: LogParams, closed: bool = T
                 "(an odd number of walls in a closed plan always has one such corner)"
             )
 
-    proj = params.effective_projection
+    def proj(ci: Optional[int]) -> float:
+        return 0.0 if ci is None else params.projection_at(corners[ci].angle_deg)
+
     walls: List[Wall] = []
     for i, (a, b) in enumerate(walls_ends):
         s = 1 if half_flags[i] else 0
-        p0 = proj if corner_at_start[i] is not None else 0.0
-        p1 = proj if corner_at_end[i] is not None else 0.0
+        p0 = proj(corner_at_start[i])
+        p1 = proj(corner_at_end[i])
         u = unit(a, b)
         wall = Wall(i, a, b, bool(s), p0, p1)
         sx, sy = a[0] - u[0] * p0, a[1] - u[1] * p0

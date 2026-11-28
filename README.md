@@ -15,16 +15,21 @@ floor plan and cuts the corner notches and lateral grooves automatically.
 * **Log walls** command: select a wire or sketch (closed or open), or select
   nothing to get a 6 x 4 m rectangle. It creates a `LogWallSet` holding the
   plan and the log parameters, plus one `LogWall` object per plan segment.
-* Parameters on the wall set: `Diameter`, `CourseHeight`, `HeightMode`
-  (`LogCount` or `WallHeight`), `LogCount`, `WallHeight`, `HalfLogFirst`,
-  `AutoProjection` / `Projection`, `BaseElevation`. Change any of them and
-  the walls rebuild.
+* Parameters on the wall set: `Diameter` (default 250 mm), `CourseHeight`
+  (default 235 mm), `HeightMode` (`LogCount` or `WallHeight`), `LogCount`,
+  `WallHeight`, `HalfLogFirst`, `ProjectionMode` / `ProjectionFactor` /
+  `Projection`, `BaseElevation`. Change any of them and the walls rebuild.
 * Walls meeting at a corner start half a course apart: every other wall
   begins with a half log (a log cut flat at the sill plane), so the logs of
   neighbouring walls cross over one another at the corners.
-* Logs run past each corner by a projection, by default `ProjectionFactor`
-  = 1.4 x the diameter (the value K3-Cottage quotes as recommended by GOST),
-  or a fixed `Projection` with `AutoProjection` off.
+* Logs run past each corner by a projection (`ProjectionMode`). The
+  default, *ILBA minimum*, is the shortest projection that leaves 230 mm
+  past the notch edge (ILBA 2.E.2): `D/2 + 230` at a right angle, longer at
+  skewed corners. *Factor of D* uses `ProjectionFactor` x the diameter (1.4,
+  the value K3-Cottage quotes as recommended by GOST); *Fixed* uses
+  `Projection`. Files saved before this option existed keep their
+  projection (`AutoProjection` on becomes *Factor of D*, off becomes
+  *Fixed*).
 * **Corner notches** (`NotchType`): *Saddle (round notch)* cuts a cup in the
   underside of each upper log, scribed exactly to the crossing log below,
   whose top stays round. A downward cup cannot hold water. *None* leaves
@@ -40,9 +45,11 @@ floor plan and cuts the corner notches and lateral grooves automatically.
   geometry falls outside the ILBA Log Building Standards (2000): groove
   wider than 3/8 D or narrower than 63 mm, groove deeper than D/4, less than
   D/3 left uncut at the notch, or log extension under 230 mm past the notch
-  edge. The defaults (D 250, H 220, projection 1.4 D) trigger two of these:
-  the groove is 119 mm wide (limit 94 mm; H of at least 232 mm fixes it) and
-  the extension is 225 mm. The defaults are left as they were on purpose.
+  edge. The defaults pass all of them. For equal round logs the groove
+  rules put the course height between `0.927 D` (3/8 D width) and
+  `sqrt(D^2 - 63^2)` (63 mm width), 231.8 to 241.9 mm for D 250; the
+  default 235 mm gives an 85 mm wide, 15 mm deep groove and leaves 117.5 mm
+  (more than D/3) uncut at the notch.
 
 Not yet: other notch types (Nordic double-notched *knut* / *laft*, dovetail,
 Norwegian lock), notch relief (ILBA's concave notch profile), log profiles
@@ -92,7 +99,7 @@ Scripting:
 ```python
 from freecad.knut import features
 ws = features.make_wall_set([(0, 0), (6000, 0), (6000, 4000), (0, 4000)],
-                            Diameter=250, CourseHeight=220, LogCount=12)
+                            Diameter=250, CourseHeight=235, LogCount=12)
 ws.LogCount = 14
 App.ActiveDocument.recompute()
 ```

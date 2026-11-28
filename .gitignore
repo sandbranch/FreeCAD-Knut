@@ -5,3 +5,4 @@ __pycache__/
 *.FCBak
 tests/out/
 .pytest_cache/
+!tests/data/*.FCStd

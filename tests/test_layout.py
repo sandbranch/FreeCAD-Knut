@@ -9,7 +9,11 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from freecad.knut.layout import (  # noqa: E402
+    DEFAULT_COURSE_HEIGHT,
     DEFAULT_PROJECTION_FACTOR,
+    ILBA_MIN_EXTENSION,
+    PROJECTION_FACTOR,
+    PROJECTION_FIXED,
     LayoutError,
     LogParams,
     clean_plan,
@@ -106,8 +110,44 @@ def test_log_count_from_wall_height():
         log_count_for_height(LogParams(diameter=D, course_height=H, wall_height=100))
 
 
-def test_default_projection_extends_past_corners():
+def test_default_projection_is_ilba_minimum():
+    # ILBA 2.E.2: 230 mm past the notch edge, which is D/2 from the axis
+    # crossing at a right angle.
     lay = rect_layout(log_count=2)
+    assert all(w.projection_start == pytest.approx(D / 2 + ILBA_MIN_EXTENSION)
+               for w in lay.walls)
+    assert LogParams().effective_projection == pytest.approx(355.0)
+
+
+def test_ilba_projection_follows_corner_angle():
+    a, b = 6000.0, 4000.0
+    pts = [(0, 0), (a, 0), (a + b * 0.5, b * math.sqrt(3) / 2), (b * 0.5, b * math.sqrt(3) / 2)]
+    lay = compute_layout(pts, LogParams(diameter=D, course_height=H, log_count=1))
+    # 60 and 120 degree corners: the footprint reaches R sqrt(3) along the axis
+    for w in lay.walls:
+        assert w.projection_start == pytest.approx(D / 2 * math.sqrt(3) + 230)
+        assert w.projection_end == pytest.approx(D / 2 * math.sqrt(3) + 230)
+
+
+def test_default_course_height_is_ilba_compliant():
+    assert DEFAULT_COURSE_HEIGHT == 235.0 and LogParams().course_height == 235.0
+    w = math.sqrt(D * D - DEFAULT_COURSE_HEIGHT ** 2)
+    assert 63 <= w <= 3 / 8 * D
+    assert D - DEFAULT_COURSE_HEIGHT <= D / 4
+    assert DEFAULT_COURSE_HEIGHT / 2 >= D / 3
+
+
+def test_projection_mode_factor_and_fixed():
+    lay = rect_layout(log_count=1, projection_mode=PROJECTION_FACTOR)
+    assert lay.walls[0].projection_start == pytest.approx(DEFAULT_PROJECTION_FACTOR * D)
+    with pytest.raises(LayoutError):
+        rect_layout(log_count=1, projection_mode=PROJECTION_FIXED)
+    with pytest.raises(LayoutError):
+        rect_layout(log_count=1, projection_mode="sideways")
+
+
+def test_factor_projection_extends_past_corners():
+    lay = rect_layout(log_count=2, projection_mode=PROJECTION_FACTOR)
     proj = DEFAULT_PROJECTION_FACTOR * D
     w0 = lay.walls[0]
     log = w0.logs[0]
@@ -130,8 +170,8 @@ def test_open_plan_free_ends_have_no_projection():
     lay = compute_layout(pts, LogParams(diameter=D, course_height=H, log_count=2), closed=False)
     assert len(lay.walls) == 2 and len(lay.corners) == 1
     a, b = lay.walls
-    assert a.projection_start == 0 and a.projection_end == pytest.approx(1.4 * D)
-    assert b.projection_start == pytest.approx(1.4 * D) and b.projection_end == 0
+    assert a.projection_start == 0 and a.projection_end == pytest.approx(D / 2 + 230)
+    assert b.projection_start == pytest.approx(D / 2 + 230) and b.projection_end == 0
     assert a.logs[0].start_corner is None and a.logs[0].end_corner == 0
 
 

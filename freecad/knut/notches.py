@@ -43,7 +43,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
-from .layout import EPS, Layout, Log
+from .layout import EPS, ILBA_MIN_EXTENSION, Layout, Log, notch_half_extent  # noqa: F401
 
 LogKey = Tuple[int, int]  # (wall index, course index)
 
@@ -54,10 +54,6 @@ NOTCH_TYPES = (NOTCH_NONE, NOTCH_SADDLE)
 #: ILBA Log Building Standards (2000), 2.D.4: long groove width at most 3/8
 #: of the log diameter.
 ILBA_MAX_GROOVE_FRACTION = 3.0 / 8.0
-#: ILBA Log Building Standards (2000), 2.E.2: log extensions at least 23 cm,
-#: measured from the notch edge.
-ILBA_MIN_EXTENSION = 230.0
-
 #: ILBA 2000, 2.D.6: groove depth at most 1/4 of the log diameter.
 ILBA_MAX_GROOVE_DEPTH_FRACTION = 1.0 / 4.0
 #: ILBA 2000, 2.D.3: long groove at least 6.3 cm wide (narrower allowed for
@@ -114,22 +110,6 @@ def saddle_uncut(diameter: float, course_height: float) -> float:
     upper log's bottom, leaving ``H/2`` of the original diameter.
     """
     return diameter - saddle_depth(diameter, course_height)
-
-
-def notch_half_extent(d_self: float, d_cross: float, angle_deg: float) -> float:
-    """Farthest reach, along a log's axis, of the crossing log's footprint.
-
-    Measured from the plan crossing point. The crossing log covers a strip
-    of half width ``R_c`` about its own axis; on a log of radius ``R_s``
-    crossing it at angle ``a`` the strip reaches ``R_c / sin a`` along the
-    axis line and ``R_c / sin a + R_s |cot a|`` at the log's side. At 90
-    degrees this is just ``R_c``.
-    """
-    a = math.radians(angle_deg)
-    s = abs(math.sin(a))
-    if s < 1e-6:
-        return math.inf
-    return d_cross / 2.0 / s + d_self / 2.0 * abs(math.cos(a)) / s
 
 
 def extension_past_notch(projection: float, d_self: float, d_cross: float,
