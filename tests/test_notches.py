@@ -322,3 +322,38 @@ def test_notch_gap_planning():
     plan = N.plan_notches(lay, N.NOTCH_NORDIC)
     assert all(r.z_tool is None for r in plan.all_removals if isinstance(r, N.TopHak))
     assert any("loose" in w for w in N.plan_notches(lay, notch_gap=100).warnings)
+
+
+def test_enkelhak_adds_inhak_on_the_inner_side():
+    lay = compute_layout(rectangle(4000, 3000),
+                         LogParams(diameter=D, course_height=235, log_count=3))
+    plan = N.plan_notches(lay, N.NOTCH_ENKELHAK)
+    haks = [r for r in plan.all_removals if isinstance(r, N.TopHak)]
+    main = [r for r in haks if r.u1 - r.u0 > 200]
+    inhak = [r for r in haks if r.u1 - r.u0 <= 200]
+    assert len(main) == len(inhak) == 4 * (2 * 3 - 1)
+    hexagon = N.neck_hexagon(D, 235)
+    for r in inhak:
+        m = next(x for x in main if x.upper == r.upper and x.corner == r.corner)
+        assert r.z_m == pytest.approx(m.z_m - 235 / 8)
+        # inner side: away from the upper log's end at this corner
+        up = lay.walls[r.upper[0]].logs[r.upper[1]]
+        c = lay.corners[r.corner]
+        uc = N._axis_param(up, c.point)
+        end_is_far = up.end_corner == c.index
+        mid = 0.5 * (r.u0 + r.u1)
+        assert (mid < uc) == end_is_far
+        # band edge B/4 from the corner point
+        edge = r.u1 if end_is_far else r.u0
+        assert abs(edge - uc) == pytest.approx(hexagon.mid_w / 4)
+
+
+def test_enkelhak_gap_narrows_the_tool_band():
+    lay = compute_layout(rectangle(4000, 3000),
+                         LogParams(diameter=D, course_height=235, log_count=2))
+    plan = N.plan_notches(lay, N.NOTCH_ENKELHAK, notch_gap=10)
+    inhak = [r for r in plan.all_removals if isinstance(r, N.TopHak) and r.u_tool]
+    assert inhak
+    for r in inhak:
+        assert (r.u_tool[1] - r.u_tool[0]) == pytest.approx((r.u1 - r.u0) - 10)
+        assert r.tool_floor - r.z_m == pytest.approx(10)

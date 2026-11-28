@@ -203,9 +203,10 @@ def tophak_solid(lower: Log, hak: TopHak, logs_by_key, as_tool=False):
     up = logs_by_key[hak.upper]
     floor = hak.tool_floor if as_tool else hak.z_m
     zr = floor - up.z  # floor, relative to the upper axis
+    u0, u1 = hak.u_tool if (as_tool and hak.u_tool is not None) else (hak.u0, hak.u1)
     if hak.hexagon is not None:
         pts = hak.hexagon.clipped_above(zr)
-        return _section_prism(up, [pts], hak.u0, hak.u1)
+        return _section_prism(up, [pts], u0, u1)
     if up.section.is_round:
         return _round_segment_prism(up, 0.0, zr, hak.u0, hak.u1)
     return section_prism(up, hak.u0, hak.u1, clip_above=zr)
@@ -330,7 +331,8 @@ def _removal_sig(r, z, logs_by_key):
     up = logs_by_key[r.upper]
     return ("tophak", _r(up.start[0]), _r(up.start[1]), _r(up.end[0]), _r(up.end[1]),
             _r(up.z - z), _r(up.diameter), _sec_sig(up.section), _r(r.z_m - z), _r(r.tool_floor - z),
-            _r(r.u0), _r(r.u1), _r(r.s0), _r(r.s1), _hex_sig(r.hexagon))
+            _r(r.u0), _r(r.u1), _r(r.s0), _r(r.s1), _hex_sig(r.hexagon),
+            None if r.u_tool is None else (_r(r.u_tool[0]), _r(r.u_tool[1])))
 
 
 def signature(log: Log, plan, logs_by_key):

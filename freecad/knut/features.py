@@ -46,6 +46,7 @@ TEE_LABELS = {"Through": TEE_THROUGH, "Blind": TEE_BLIND}
 NOTCH_LABELS = {
     "Saddle (round notch)": notches.NOTCH_SADDLE,
     "Nordic knut (rundknut)": notches.NOTCH_NORDIC,
+    "Enkelhaksknut (tröskel + inhak)": notches.NOTCH_ENKELHAK,
     "Dovetail (full)": notches.NOTCH_DOVETAIL,
     "Half dovetail": notches.NOTCH_HALF_DOVETAIL,
     "None (logs overlap)": notches.NOTCH_NONE,
@@ -173,6 +174,9 @@ class LogWallSet:
         _add(obj, P + "Float", "NeckWidthFactor", "Corners",
              "Nordic knut: neck width at mid height as a fraction of the diameter "
              "(Bjork 2021: 140 mm for a 220 mm log)", notches.DEFAULT_NECK_WIDTH_FACTOR)
+        _add(obj, P + "Length", "InhakDepth", "Corners",
+             "Enkelhaksknut: depth of the inhak below the threshold (tröskel); 0 = H/8 "
+             "(read off Bjork 2021, drawing KBY612-02-01)", 0.0)
         _add(obj, P + "Angle", "DovetailSlope", "Corners",
              "Dovetails (square, hewn and two-sided logs only): slope of the tail faces. "
              "About 15 degrees (Stonehouse, BC Log School); Gott uses 1:3 (18.4)",
@@ -297,7 +301,8 @@ def notch_plan_for(obj, lay=None):
                                 neck_width_factor=float(obj.NeckWidthFactor),
                                 notch_gap=obj.NotchGap.Value,
                                 dovetail_slope=obj.DovetailSlope.Value,
-                                openings=openings_for(obj))
+                                openings=openings_for(obj),
+                                inhak_depth=obj.InhakDepth.Value)
 
 
 # --------------------------------------------------------------------------

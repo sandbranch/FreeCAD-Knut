@@ -64,6 +64,14 @@ floor plan and cuts the corner notches and lateral grooves automatically.
     underside; the haks of two crossing logs meet midway between their
     axes. `NeckWidthFactor` sets the neck's middle width (see the table
     below).
+  * *Enkelhaksknut (tröskel + inhak)*: Björk's single-lock knut (also
+    called enkelkatt, Siljansknut, Dalaknut), the Nordic knut with a step
+    in each overhak floor: a threshold (*tröskel*) on the outer side and a
+    deeper *inhak* on the inner side that takes a tooth of the upper log.
+    The step lies a quarter of the neck's middle width from the knut centre
+    (Björk: the inhak ends "1/4 av bredden -5mm från centrum", the tooth's
+    side "1/4 av bredden +5mm"; with `NotchGap` 10 the model reproduces
+    those 10 mm). `InhakDepth` (0 = H/8). Same profiles as the Nordic knut.
   * *Dovetail (full)* and *Half dovetail* (square, hewn and two-sided
     logs): log ends stop flush with the crossing wall's outer face (no
     projection), and each crossing meets on one sloped plane. Full: the
@@ -179,7 +187,7 @@ means the model picks it and the sources do not settle it.
 | Sink | Crossing walls `H/2` apart, overlap `D - H/2` | Björk: "B1 should sink half the diameter" (p. 23); with his 90 mm groove the overlap is 120 mm, not 110: the statement is approximate |
 | Long groove | Same as the other types, `sqrt(D^2 - H^2)` wide, equals the hak width | Stated (Björk p. 33). KNL-002 7.1: at least 45 % of D in outer walls, which conflicts with ILBA's 3/8 D maximum; the planner warns |
 | Caulking space (*drevning*) | Not modelled (full contact) | Björk leaves about 10 mm (p. 22, Figs. 32/33, drawings) |
-| Tröskel / inhak | Not modelled | Björk's *enkelhaksknut* has them; the plain dubbelhak does not |
+| Tröskel / inhak | *Enkelhaksknut* notch type: step at B/4 from the centre (B = middle width of the hexagon), tröskel outside, inhak inside, inhak depth H/8 | Stated: step position and the 10 mm gaps (drawings KBY612-02-01/02), tröskel best towards the outer edge ("fördel om tröskeln placeras mot ytterkant", p. 34). Chosen: inhak depth, read off section A-A of KBY612-02-01 (about U/4); not dimensioned in the text |
 | Groove at the log end | Runs out to the end | Sv. Wikipedia "Timring": the moss groove should stop at the knut. Not modelled |
 | Projection (*knutskalle*) | Same `ProjectionMode` as the other types | No length found in any Nordic source |
 
@@ -188,14 +196,19 @@ centre (above) shows the crossing log as a hexagon straddling the joint
 between two logs of the wall and truncated top and bottom where the haks
 meet, as in his Fig. 32; the single log shows the upper hak with sloped
 walls, the flat floor and the chamfered neck of his Fig. 4, without the
-tröskel and inhak of his single-lock variant.
+tröskel and inhak of his single-lock variant (now the *Enkelhaksknut*
+type, below).
+
+![Enkelhaksknut: corner column pulled apart](docs/images/knut_enkelhak_exploded.png)
+
+![Enkelhaksknut: one log from above, tröskel and inhak in the upper hak](docs/images/knut_enkelhak_log_above.png)
 
 Not yet: Norwegian lock, notch relief (ILBA's concave notch profile),
 taper, settling.
 
 ### Notch types per profile
 
-| Profile | Saddle (by shape) | Nordic knut | Dovetail, half dovetail | None |
+| Profile | Saddle (by shape) | Nordic knut, enkelhaksknut | Dovetail, half dovetail | None |
 | --- | --- | --- | --- | --- |
 | Round | yes (round notch) | yes | refused: needs flat faces | yes |
 | D-log | yes | yes, warns if the flat face cuts into the neck | refused: round outside | yes |

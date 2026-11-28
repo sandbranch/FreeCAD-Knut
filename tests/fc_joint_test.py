@@ -197,6 +197,54 @@ try:
     gap_check("saddle hUp 40 gap 10", ws)
     App.closeDocument(doc.Name)
 
+    # --- Enkelhaksknut (troskel + inhak) ----------------------------------------
+    doc = App.newDocument("KnutEnkelhak")
+    t0 = time.time()
+    ws = features.make_wall_set(rectangle(4000, 3000), doc=doc, LogCount=5,
+                                NotchType="Enkelhaksknut (tröskel + inhak)")
+    log(f"time build enkelhak house {time.time() - t0:.2f}s")
+    walls = full_check("enkelhak", ws)
+    by = solids(walls)
+    lo, up = by[(1, 1)], by[(0, 1)]
+    zm = D / 2 + 0.75 * H
+    dI = H / 8
+    q = 0.64 * D / 4  # B/4 from the knut centre
+    zi = zm - dI / 2
+    check(not inside(lo, (4000 - q - 20, 0, zi)) and inside(up, (4000 - q - 20, 0, zi)),
+          "enkelhak: inhak in the lower log on the inner side, filled by the upper's tooth")
+    check(inside(lo, (4000 - q + 20, 0, zi)) and not inside(up, (4000 - q + 20, 0, zi)),
+          "enkelhak: troskel (threshold) of the lower log towards the outer side")
+    check(inside(lo, (4000 - q - 20, 0, zm - dI - 3)), "enkelhak: wood under the inhak floor")
+    check(not inside(lo, (4000, 0, zm + 3)) and inside(lo, (4000, 0, zm - 3)),
+          "enkelhak: overhak floor (troskel top) at the meeting level")
+    ws.NotchGap = 10
+    doc.recompute()
+    walls = features.walls_of(ws)
+    check(validity(walls), "enkelhak gap 10: valid")
+    total, worst, tested = interference(walls)
+    log(f"enkelhak gap 10: interference {total:.4f} mm3 over {tested} pairs")
+    check(total < TOL_VOLUME, "enkelhak gap 10: zero interference")
+    by = solids(walls)
+    lo, up = by[(1, 1)], by[(0, 1)]
+    check(not inside(lo, (4000 - q, 0, zi)) and not inside(up, (4000 - q, 0, zi)),
+          "enkelhak gap: 10 mm open between troskel edge and tooth (Bjork B/4 -+ 5)")
+    check(inside(lo, (4000 - q + 8, 0, zi)) and inside(up, (4000 - q - 8, 0, zi)),
+          "enkelhak gap: wood just outside it")
+    ws.NotchGap = 0
+    ws.Profile = "Round on two sides"
+    doc.recompute()
+    full_check("enkelhak on round-on-two-sides", ws)
+    path = os.path.join(OUT, "joint_enkelhak.FCStd")
+    doc.saveAs(path)
+    App.closeDocument(doc.Name)
+    doc = App.openDocument(path)
+    ws = [o for o in doc.Objects if features.is_type(o, features.LogWallSet)][0]
+    check(ws.NotchType.startswith("Enkelhaksknut"), "enkelhak kept over save/reopen")
+    ws.InhakDepth = 20
+    doc.recompute()
+    full_check("enkelhak reopened, inhak 20", ws)
+    App.closeDocument(doc.Name)
+
     log("KNUT_JOINT_OK")
 except Exception:
     log("EXCEPTION")

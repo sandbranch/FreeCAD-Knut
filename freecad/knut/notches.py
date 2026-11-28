@@ -72,9 +72,13 @@ LogKey = Tuple[int, int]  # (wall index, course index)
 NOTCH_NONE = "none"
 NOTCH_SADDLE = "saddle"
 NOTCH_NORDIC = "nordic"
+NOTCH_ENKELHAK = "enkelhak"
 NOTCH_DOVETAIL = "dovetail"
 NOTCH_HALF_DOVETAIL = "half_dovetail"
-NOTCH_TYPES = (NOTCH_NONE, NOTCH_SADDLE, NOTCH_NORDIC, NOTCH_DOVETAIL, NOTCH_HALF_DOVETAIL)
+NOTCH_TYPES = (NOTCH_NONE, NOTCH_SADDLE, NOTCH_NORDIC, NOTCH_ENKELHAK, NOTCH_DOVETAIL,
+               NOTCH_HALF_DOVETAIL)
+#: Hexagonal-neck knuts (Bjork 2021).
+NORDIC = (NOTCH_NORDIC, NOTCH_ENKELHAK)
 DOVETAILS = (NOTCH_DOVETAIL, NOTCH_HALF_DOVETAIL)
 
 #: Dovetail slope (notch drop). Stonehouse (BC Log School 2020, "Getting to
@@ -89,9 +93,9 @@ DEFAULT_DOVETAIL_SLOPE = 15.0
 #: bound to (Bjork 2021: the same for round and "bilat" logs, the flat
 #: sides no narrower than the hexagon's middle points), so not square logs.
 VALID_NOTCHES = {
-    PROFILE_ROUND: (NOTCH_NONE, NOTCH_SADDLE, NOTCH_NORDIC),
-    PROFILE_DLOG: (NOTCH_NONE, NOTCH_SADDLE, NOTCH_NORDIC),
-    PROFILE_TWO_SIDED: (NOTCH_NONE, NOTCH_SADDLE, NOTCH_NORDIC),
+    PROFILE_ROUND: (NOTCH_NONE, NOTCH_SADDLE, NOTCH_NORDIC, NOTCH_ENKELHAK),
+    PROFILE_DLOG: (NOTCH_NONE, NOTCH_SADDLE, NOTCH_NORDIC, NOTCH_ENKELHAK),
+    PROFILE_TWO_SIDED: (NOTCH_NONE, NOTCH_SADDLE, NOTCH_NORDIC, NOTCH_ENKELHAK),
     PROFILE_SQUARE: (NOTCH_NONE, NOTCH_SADDLE, NOTCH_DOVETAIL, NOTCH_HALF_DOVETAIL),
 }
 # Dovetails need flat faces inside and out (the tail of one log ends flush
@@ -279,6 +283,9 @@ class TopHak:
     #: means ``z_m`` (full contact). Safe: the tool then keeps less than the
     #: lower log lost, never more.
     z_tool: Optional[float] = None
+    #: Range along the upper axis used for the tool (narrower than
+    #: ``u0``/``u1``: a lateral gap); None = the same.
+    u_tool: Optional[Tuple[float, float]] = None
 
     @property
     def tool_floor(self) -> float:
@@ -481,7 +488,7 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
                  neck_width_factor: float = DEFAULT_NECK_WIDTH_FACTOR,
                  notch_gap: float = 0.0,
                  dovetail_slope: float = DEFAULT_DOVETAIL_SLOPE,
-                 openings=()) -> NotchPlan:
+                 openings=(), inhak_depth: float = 0.0) -> NotchPlan:
     """Every cut and own removal for every log of ``layout``, plus warnings.
 
     ``notch_top_depth`` is K3-Cottage's ``hUp`` for the saddle: how much of
@@ -553,7 +560,7 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
                     f"lateral groove depth {dep:.0f} mm exceeds ILBA's 1/4 D = "
                     f"{ILBA_MAX_GROOVE_DEPTH_FRACTION * D:.0f} mm"
                 )
-            if notch_type == NOTCH_NORDIC and w < KNL_MIN_GROOVE_FRACTION * D - EPS:
+            if notch_type in NORDIC and w < KNL_MIN_GROOVE_FRACTION * D - EPS:
                 plan.warnings.append(
                     f"long groove (medfar) width {w:.0f} mm is below KNL-002's 45 % of D = "
                     f"{KNL_MIN_GROOVE_FRACTION * D:.0f} mm (course height at most "
@@ -578,14 +585,29 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
                 f"notch top depth (hUp) {hup:g} mm cuts a cup into the top of the lower "
                 "log, which can hold water (ILBA 3.A wants self-draining notches)"
             )
-    if notch_type in (NOTCH_SADDLE, NOTCH_NORDIC) and layout.corners:
+    if notch_type in (NOTCH_SADDLE,) + NORDIC and layout.corners:
         left = saddle_uncut(Hp, H)
         if left < ILBA_MIN_UNCUT_FRACTION * Hp - EPS:
             plan.warnings.append(
                 f"corner notch leaves {left:.0f} mm uncut (H/2), below ILBA's 1/3 D = "
                 f"{ILBA_MIN_UNCUT_FRACTION * Hp:.0f} mm"
             )
-    hexagon = neck_hexagon(D, H, neck_width_factor) if notch_type == NOTCH_NORDIC else None
+    hexagon = neck_hexagon(D, H, neck_width_factor) if notch_type in NORDIC else None
+    # Enkelhaksknut (Bjork 2021, drawings KBY612-02-01/02): the overhak floor
+    # is a threshold (troskel) on the outer side, with a deeper inhak on the
+    # inner side that takes a tooth of the upper log. Bjork: the inhak ends
+    # "1/4 av bredden -5mm fran centrum", the tooth's vertical side "1/4 av
+    # bredden +5mm": B/4 from the centre with a 10 mm gap, B = the middle
+    # width of the hexagon. Its depth is not dimensioned; H/8 (U/4, U = H/2
+    # the uppstick) is read off the drawing's section A-A.
+    d_inhak = 0.0
+    if notch_type == NOTCH_ENKELHAK:
+        d_inhak = float(inhak_depth) if inhak_depth and inhak_depth > 0 else H / 8.0
+        if d_inhak > H / 4.0 - EPS:
+            plan.warnings.append(
+                f"inhak depth {d_inhak:g} mm reaches the lower meeting level (H/4 = "
+                f"{H / 4:.0f} mm); clamped")
+            d_inhak = H / 4.0 - 1.0
     if hexagon is not None and kind != PROFILE_ROUND and layout.corners:
         l_mid, r_mid = sec.lateral_at(0.0)
         if min(l_mid, r_mid) < hexagon.mid_w / 2.0 - EPS:
@@ -684,7 +706,27 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
                     z_m = 0.5 * (lo.z + up.z)
                     remove(key(lo), TopHak(key(up), c.index, z_m - gap / 2, u0, u1, f0, f1,
                                            hexagon, z_m + gap / 2 if gap > EPS else None))
-                    add(Cut(NOTCH_NORDIC, key(up), key(lo), s0, s1, c.index))
+                    if d_inhak > 0 and c.kind == "corner":
+                        # Inhak band across the lower log, on its inner side, as a
+                        # range along the upper log's axis (b outward from the corner).
+                        e_up = _outward(up, c)
+                        uc = _axis_param(up, c.point)
+                        dx, dy = up.end[0] - up.start[0], up.end[1] - up.start[1]
+                        sg = 1.0 if e_up[0] * dx + e_up[1] * dy > 0 else -1.0
+                        q = hexagon.mid_w / 4.0
+
+                        def urange(b0, b1):
+                            a, b = sorted((uc + sg * b0, uc + sg * b1))
+                            return max(a, u0), min(b, u1)
+
+                        far = -(lo.half_width + 10.0)
+                        ui0, ui1 = urange(far, -q + gap / 2)
+                        ut = urange(far, -q - gap / 2) if gap > EPS else None
+                        remove(key(lo), TopHak(key(up), c.index, z_m - d_inhak - gap / 2,
+                                               ui0, ui1, f0, f1, hexagon,
+                                               z_m - d_inhak + gap / 2 if gap > EPS else None,
+                                               ut))
+                    add(Cut(notch_type, key(up), key(lo), s0, s1, c.index))
                     continue
                 if hup > 0:
                     u0, u1 = span(up, lo, _SADDLE_MARGIN * up.section.bound * 2)

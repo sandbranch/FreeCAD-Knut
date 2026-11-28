@@ -39,6 +39,12 @@ def cases():
         "twosideddove": dict(points=rect, kw=dict(LogCount=6, Profile="Round on two sides",
                                                    NotchType="Dovetail (full)"),
                              shots=["corner", "exploded"]),
+        "enkelhak": dict(points=rect, kw=dict(LogCount=6,
+                                               NotchType="Enkelhaksknut (tröskel + inhak)"),
+                         shots=["corner", "exploded", _log_above], lift=380),
+        "enkelhakgap": dict(points=rect, kw=dict(LogCount=6, NotchGap=10,
+                                                  NotchType="Enkelhaksknut (tröskel + inhak)"),
+                            shots=["exploded", _log_above], lift=380),
         "openings": dict(points=rectangle(4000, 3000), kw=dict(LogCount=12),
                          after=_openings, shots=["iso", _door_closeup]),
         "tees": dict(points=rectangle(6000, 4000),
@@ -58,6 +64,28 @@ def _openings(doc, ws):
                           kind="Door", slot_width=38, slot_depth=100, recompute=False)
     features.make_opening(ws, wall=1, offset=1000, width=1000, sill=5 * 235 - 117.5 + 125,
                           height=4 * 235, slot_width=38, slot_depth=100, recompute=False)
+
+
+def _log_above(doc, ws, look):
+    """Wall 1, log 2 alone near corner 1, from above and outside: its upper
+    hak with the troskel (threshold) and the inhak."""
+    from freecad.knut import features
+    w1 = features.walls_of(ws)[1]
+    lg = w1.Shape.Solids[2]
+    for o in doc.Objects:
+        if o.ViewObject:
+            o.ViewObject.Visibility = False
+    p = doc.addObject("Part::Feature", "OneLog")
+    p.Shape = lg
+    p.ViewObject.ShapeColor = ORANGE
+    doc.recompute()
+    z = lg.BoundBox.Center.z
+    look("log_above", (3000, 0, z), (3000 + 2500, 0 - 1800, z + 2800), 650)
+    look("log_above_in", (3000, 0, z), (3000 - 2500, 0 - 1500, z + 2800), 650)
+    doc.removeObject(p.Name)
+    for o in doc.Objects:
+        if o.ViewObject and features.is_type(o, features.LogWall):
+            o.ViewObject.Visibility = True
 
 
 def _door_closeup(doc, ws, look):
@@ -143,7 +171,7 @@ def shoot():
                     zs = []
                     for k, (sh, colr) in enumerate(col):
                         c = sh.common(box)
-                        c.translate(App.Vector(0, 0, k * 200))
+                        c.translate(App.Vector(0, 0, k * case.get("lift", 200)))
                         p = doc.addObject("Part::Feature", f"Ex{k}")
                         p.Shape = c
                         p.ViewObject.ShapeColor = colr
@@ -151,7 +179,8 @@ def shoot():
                         zs.append(c.BoundBox.Center.z)
                     doc.recompute()
                     zc = sum(zs) / len(zs)
-                    look("exploded", (cx, cy, zc), (cx + 4000, cy - 3000, zc + 2500), 2000)
+                    look("exploded", (cx, cy, zc), (cx + 4000, cy - 3000, zc + 2500),
+                         case.get("exploded_height", 2000 if case.get("lift", 200) <= 200 else 2900))
                     for p in shown:
                         doc.removeObject(p.Name)
                     for o in doc.Objects:
