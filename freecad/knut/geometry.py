@@ -32,13 +32,40 @@ def _clip(solid, z, keep_above):
     return solids[0]
 
 
+def _cylinder(radius, length, start, direction):
+    """Cylinder along ``direction`` with its seam edge on the underside.
+
+    ``Part.makeCylinder`` puts the seam along the local X axis, which for a
+    horizontal log can land on the visible top or side (and, for a tool,
+    inside the groove it cuts, where it showed as a line). Built along Z and
+    rotated so local X points straight down, the seam of a horizontal log
+    or tool lies at its lowest line: on a log that is the underside, and a
+    tool's lowest line is never inside the upper log it cuts.
+    """
+    d = App.Vector(direction)
+    d.normalize()
+    down = App.Vector(0, 0, -1)
+    if abs(d.z) > 1 - 1e-9:
+        return Part.makeCylinder(radius, length, start, d)
+    x = down - d * down.dot(d)
+    x.normalize()
+    y = d.cross(x)
+    m = App.Matrix(x.x, y.x, d.x, start.x,
+                   x.y, y.y, d.y, start.y,
+                   x.z, y.z, d.z, start.z,
+                   0, 0, 0, 1)
+    c = Part.makeCylinder(radius, length)
+    c.transformShape(m, False)
+    return c
+
+
 def log_solid(log: Log):
     """Solid for one round log (step 3 will dispatch on the profile here)."""
     start = App.Vector(*log.start)
     end = App.Vector(*log.end)
     axis = end - start
     length = axis.Length
-    solid = Part.makeCylinder(log.diameter / 2.0, length, start, axis.normalize())
+    solid = _cylinder(log.diameter / 2.0, length, start, axis)
     if log.bottom_cut_z is not None:
         solid = _clip(solid, log.bottom_cut_z, keep_above=True)
     if log.top_cut_z is not None:
@@ -147,7 +174,7 @@ def cut_tool(lower: Log, cut: Cut, removals=(), logs_by_key=None):
     start = App.Vector(*lower.start)
     d = (App.Vector(*lower.end) - start).normalize()
     p0 = start + d * cut.s0
-    tool = Part.makeCylinder(lower.diameter / 2.0, cut.s1 - cut.s0, p0, d)
+    tool = _cylinder(lower.diameter / 2.0, cut.s1 - cut.s0, p0, d)
     if removals:
         tool = tool.cut([removal_solid(lower, r, logs_by_key, as_tool=True)
                          for r in removals])

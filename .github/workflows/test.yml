@@ -1,0 +1,62 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install pytest
+      # The layout and notch planner are pure Python (no FreeCAD needed).
+      - run: python -m pytest -q tests
+
+  freecad:
+    runs-on: ubuntu-latest
+    env:
+      # Pinned on purpose; bump deliberately. The official AppImage is
+      # extracted rather than mounted, so the runner needs no FUSE.
+      FREECAD_VERSION: "1.1.4"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache the FreeCAD AppImage
+        id: cache
+        uses: actions/cache@v6
+        with:
+          path: FreeCAD.AppImage
+          key: freecad-appimage-${{ env.FREECAD_VERSION }}-x86_64-py311
+
+      - name: Download the FreeCAD AppImage
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          curl -sSfL -o FreeCAD.AppImage \
+            "https://github.com/FreeCAD/FreeCAD/releases/download/${FREECAD_VERSION}/FreeCAD_${FREECAD_VERSION}-Linux-x86_64-py311.AppImage"
+
+      - name: Extract the AppImage
+        run: |
+          chmod +x FreeCAD.AppImage
+          ./FreeCAD.AppImage --appimage-extract > /dev/null
+
+      # freecadcmd exits 0 even when the script raises, so the runner greps
+      # each test's own log in tests/out/ for its success marker. The same
+      # script is what was run locally against this AppImage.
+      - name: Headless FreeCAD tests (walls, notches, joints, interference)
+        run: tests/run_appimage_tests.sh ./squashfs-root/usr/bin
+
+      # Screenshots need a real X server: Qt offscreen has no OpenGL for
+      # FreeCAD's 3D view and saveImage() hangs, so these run under xvfb.
+      - name: Install xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libegl1 libgl1 libxkbcommon-x11-0 \
+            libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0
+
+      - name: GUI screenshot tests (xvfb)
+        run: tests/run_appimage_tests.sh ./squashfs-root/usr/bin --gui-only

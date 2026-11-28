@@ -166,9 +166,15 @@ App.ActiveDocument.recompute()
 ## Tests
 
 ```sh
-python3 -m pytest tests          # layout core, no FreeCAD needed
-tests/run_freecad_tests.sh       # headless FreeCAD (walls, notches) + xvfb screenshots
+python3 -m pytest tests          # layout core and notch planner, no FreeCAD needed
+tests/run_freecad_tests.sh       # Flatpak FreeCAD: headless walls, notches, joints + xvfb screenshots
+tests/run_appimage_tests.sh /path/to/squashfs-root/usr/bin [--gui | --gui-only]
+                                 # the same tests against an extracted FreeCAD AppImage
 ```
+
+CI (`.github/workflows/test.yml`) runs pytest and `run_appimage_tests.sh`
+against the official FreeCAD 1.1.4 AppImage (cached, extracted, so no
+FUSE), with the screenshot tests under xvfb.
 
 ## Sources
 

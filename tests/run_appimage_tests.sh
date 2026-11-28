@@ -1,0 +1,48 @@
+#!/bin/bash
+# Run the FreeCAD-side tests against an extracted FreeCAD AppImage, one at a
+# time. Used by CI (.github/workflows/test.yml) and runnable locally:
+#
+#   tests/run_appimage_tests.sh /path/to/squashfs-root/usr/bin [--gui | --gui-only]
+#
+# freecadcmd exits 0 even when a script raises, so every test writes its own
+# log in tests/out/ and this script greps for the success marker.
+# --gui also runs the screenshot tests, --gui-only runs just those; they
+# need xvfb-run (Qt offscreen gives FreeCAD no OpenGL context).
+set -u
+cd "$(dirname "$0")/.."
+BIN=${1:?usage: run_appimage_tests.sh FREECAD_BIN_DIR [--gui | --gui-only]}
+GUI=${2:-}
+status=0
+
+run() {  # script marker
+    rm -f "tests/out/$(basename "$1" .py).txt"
+    timeout 1200 "$BIN/freecadcmd" "$1" > /dev/null 2>&1
+    cat "tests/out/$(basename "$1" .py).txt" 2>/dev/null
+    if ! grep -q "$2" "tests/out/$(basename "$1" .py).txt" 2>/dev/null; then
+        echo "::error::$1 did not reach $2"
+        status=1
+    fi
+}
+
+run_gui() {  # script marker
+    rm -f "tests/out/$(basename "$1" .py).txt"
+    timeout 600 xvfb-run -a -s "-screen 0 1920x1200x24" env QT_QPA_PLATFORM=xcb \
+        "$BIN/freecad" "$1" > /dev/null 2>&1
+    cat "tests/out/$(basename "$1" .py).txt" 2>/dev/null
+    if ! grep -q "$2" "tests/out/$(basename "$1" .py).txt" 2>/dev/null; then
+        echo "::error::$1 did not reach $2"
+        status=1
+    fi
+}
+
+mkdir -p tests/out
+if [ "$GUI" != "--gui-only" ]; then
+    run tests/fc_headless_test.py KNUT_HEADLESS_OK
+    run tests/fc_notch_test.py KNUT_NOTCH_OK
+    run tests/fc_joint_test.py KNUT_JOINT_OK
+fi
+if [ "$GUI" = "--gui" ] || [ "$GUI" = "--gui-only" ]; then
+    run_gui tests/fc_gui_screenshot.py KNUT_GUI_OK
+    run_gui tests/fc_gui_nordic.py KNUT_GUI_NORDIC_OK
+fi
+exit $status
