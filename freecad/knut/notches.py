@@ -7,30 +7,39 @@ which other logs are cut out of it, and over what span. The FreeCAD layer
 The rule that makes the walls interference free
 ------------------------------------------------
 
-Every cut removes from the *upper* log of an overlapping pair the *uncut*
-(raw) shape of the *lower* log, never the other way round. Each log's final
-solid is therefore a subset of its raw solid with every overlapping lower
-raw solid removed, so for any pair ``lower``, ``upper``::
+Every log ``L`` has its *own removals* ``R(L)``: wood it gives up by itself
+(the Nordic hexagonal neck, its share of a corner joint on its top). Its
+*shaped* solid is ``S(L) = raw(L) - R(L)``. Every cut then removes from the
+*upper* log of an overlapping pair the *shaped lower* log, never the other
+way round::
 
-    final(upper) & final(lower)  is inside  final(upper) & raw(lower)  =  empty
+    final(L) = S(L) - union of S(K) for every lower log K overlapping L
 
-That covers both kinds of overlap at once:
+So ``final(lower)`` is inside ``S(lower)`` and ``final(upper)`` is outside
+it: no pair can intersect, whatever the removals are. (Step 2 had no
+removals, so the tool was simply the raw lower log.) The removals only
+decide *where* the two logs meet; choosing each one as part of the upper
+log's own shaped section keeps every pair in full contact.
 
 * ``groove``: two logs of one wall, one course apart, overlap by ``D - H``
   along their whole length. The upper log gets a lateral (long) groove on its
   underside, scribed to the top of the log below: a cove of width
   ``sqrt(D^2 - H^2)`` and depth ``D - H`` for equal round logs.
 * ``saddle``: two crossing logs of neighbouring walls at a corner, half a
-  course apart, overlap by ``D - H/2``. The upper log gets a cup (the saddle
-  or round notch) on its underside that fits over the top of the crossing
-  log below. The cup faces down, as in the North American scribe-fit
-  round notch (ILBA glossary: "a partial circle on the underside"), so it
-  cannot collect water. The lower log's top is left round. Note that the
-  traditional Nordic *rundknut* / *laft* usually cuts both faces (an upper
-  and a lower *hak* around a shaped neck); that is a separate, future type.
-  This is K3-Cottage's "notch by shape" with upper notch depth ``hUp = 0``
-  ("the notch should be cut fully on the bottom"), total depth
-  ``Height - HRow/2``.
+  course apart, overlap by ``D - H/2``. The upper log gets a cup (the round
+  notch) on its underside that fits over the crossing log below. With
+  ``notch_top_depth = 0`` (K3-Cottage ``hUp = 0``, "the notch should be cut
+  fully on the bottom") the cup faces down, as in the North American
+  scribe-fit round notch (ILBA glossary: "a partial circle on the
+  underside"), and cannot collect water. ``hUp > 0`` gives the lower log a
+  ``TopHak``: the upper log's round section above ``top - hUp`` is removed
+  from it, and the upper cup only reaches that level.
+* ``nordic``: the Swedish/Norwegian double-notched knut (rundknut, laft;
+  Bjork 2021). Every log is shaped to a hexagonal neck over the crossing
+  footprint (``Neck``), and every lower log loses the upper crossing log's
+  neck section above the level midway between the two axes (``TopHak``,
+  the *overhak*). The upper log's *underhak* follows from the rule: it is
+  cut by the lower log's neck below that level.
 
 Crossing logs that sit at the same elevation (the one corner of an odd
 closed plan, or an explicit half-log choice) cannot be joined by a cup on
@@ -49,7 +58,18 @@ LogKey = Tuple[int, int]  # (wall index, course index)
 
 NOTCH_NONE = "none"
 NOTCH_SADDLE = "saddle"
-NOTCH_TYPES = (NOTCH_NONE, NOTCH_SADDLE)
+NOTCH_NORDIC = "nordic"
+NOTCH_TYPES = (NOTCH_NONE, NOTCH_SADDLE, NOTCH_NORDIC)
+
+#: Nordic knut: neck width at the log's mid height as a fraction of D.
+#: Bjork 2021 (Timmerknuten, p. 33 and Fig. 48): 140 mm between the middle
+#: points of the hexagon for a 220 mm log, 140/220 = 0.636.
+DEFAULT_NECK_WIDTH_FACTOR = 0.64
+#: Notch top depths below this (mm) are treated as zero.
+MIN_TOP_DEPTH = 0.1
+#: KNL-002 (Norwegian log building industry norm) 7.1: long groove
+#: ("medfar") at least 45 % of the (smallest) log diameter in outer walls.
+KNL_MIN_GROOVE_FRACTION = 0.45
 
 #: ILBA Log Building Standards (2000), 2.D.4: long groove width at most 3/8
 #: of the log diameter.
@@ -119,16 +139,89 @@ def extension_past_notch(projection: float, d_self: float, d_cross: float,
 
 
 @dataclass(frozen=True)
-class Cut:
-    """Remove (part of) the raw ``lower`` log from the ``upper`` log.
+class Hexagon:
+    """Nordic knut neck section, in a log's own cross-section plane.
 
-    ``s0``/``s1`` bound the tool along the lower log's axis, measured from
-    its start point. A groove spans the whole log (slightly beyond, so no
-    end faces coincide); a saddle spans the crossing footprint only, which
-    keeps the boolean small.
+    Six vertices: top and bottom pairs ``top_w`` apart at ``+-half_h``
+    from the axis (on the log's circle when ``top_w`` is the groove width
+    and ``half_h = H/2``), middle pair ``mid_w`` apart at axis height.
+    Coordinates are (lateral, vertical) relative to the axis.
     """
 
-    kind: str  # "groove" or "saddle"
+    top_w: float
+    mid_w: float
+    half_h: float
+
+    def vertices(self):
+        a, b, h = self.top_w / 2.0, self.mid_w / 2.0, self.half_h
+        return [(a, h), (b, 0.0), (a, -h), (-a, -h), (-b, 0.0), (-a, h)]
+
+    def clipped_above(self, z: float):
+        """Vertices of the part of the hexagon with vertical >= z."""
+        pts = self.vertices()
+        out = []
+        n = len(pts)
+        for i in range(n):
+            p, q = pts[i], pts[(i + 1) % n]
+            pin, qin = p[1] >= z - EPS, q[1] >= z - EPS
+            if pin:
+                out.append(p)
+            if pin != qin:
+                t = (z - p[1]) / (q[1] - p[1])
+                out.append((p[0] + t * (q[0] - p[0]), z))
+        clean = []
+        for pt in out:
+            if not clean or math.dist(pt, clean[-1]) > 1e-9:
+                clean.append(pt)
+        if len(clean) > 1 and math.dist(clean[0], clean[-1]) <= 1e-9:
+            clean.pop()
+        return clean
+
+
+@dataclass(frozen=True)
+class Neck:
+    """Own shaping of a log: cut to ``hexagon`` over ``[s0, s1]`` of its axis."""
+
+    corner: int
+    s0: float
+    s1: float
+    hexagon: Hexagon
+
+
+@dataclass(frozen=True)
+class TopHak:
+    """Own shaping of a lower log: the part of the crossing ``upper`` log's
+    (shaped) section above ``z_m`` is removed from it.
+
+    This is the lower log's share of the joint (K3-Cottage ``hUp``, the
+    Nordic *overhak*). ``u0``/``u1`` bound the removal along the upper log's
+    axis, ``s0``/``s1`` its footprint along the lower log's own axis.
+    ``hexagon`` is None for a round upper section (saddle with hUp).
+    """
+
+    upper: LogKey
+    corner: int
+    z_m: float
+    u0: float
+    u1: float
+    s0: float
+    s1: float
+    hexagon: Optional[Hexagon] = None
+
+
+@dataclass(frozen=True)
+class Cut:
+    """Remove (part of) the ``lower`` log, as shaped, from the ``upper`` log.
+
+    The tool is the raw lower log over ``[s0, s1]`` along its axis minus the
+    lower log's own shaping (its ``Neck`` and ``TopHak`` removals) inside
+    that span. ``s0``/``s1`` are measured from the lower log's start point.
+    A groove spans the whole log (slightly beyond, so no end faces
+    coincide); a corner cut spans the crossing footprint only, which keeps
+    the boolean small.
+    """
+
+    kind: str  # "groove", "saddle" or "nordic"
     upper: LogKey
     lower: LogKey
     s0: float
@@ -136,17 +229,34 @@ class Cut:
     corner: Optional[int] = None
 
 
+Removal = object  # Neck or TopHak
+
+
 @dataclass
 class NotchPlan:
     cuts: Dict[LogKey, List[Cut]] = field(default_factory=dict)
+    #: Each log's own shaping, removed from it and from the tools made of it.
+    removals: Dict[LogKey, List[Removal]] = field(default_factory=dict)
     warnings: List[str] = field(default_factory=list)
 
     def cuts_for(self, log: Log) -> List[Cut]:
         return self.cuts.get(key(log), [])
 
+    def removals_for(self, log: Log) -> List[Removal]:
+        return self.removals.get(key(log), [])
+
+    def tool_removals(self, cut: Cut) -> List[Removal]:
+        """The lower log's own removals that fall inside the tool span."""
+        return [r for r in self.removals.get(cut.lower, [])
+                if r.s1 > cut.s0 + EPS and r.s0 < cut.s1 - EPS]
+
     @property
     def all_cuts(self) -> List[Cut]:
         return [c for cs in self.cuts.values() for c in cs]
+
+    @property
+    def all_removals(self) -> List[Removal]:
+        return [r for rs in self.removals.values() for r in rs]
 
 
 def _overlap(lower: Log, upper: Log) -> bool:
@@ -160,16 +270,42 @@ def _axis_param(log: Log, p: Tuple[float, float]) -> float:
     return ((p[0] - log.start[0]) * dx + (p[1] - log.start[1]) * dy) / L
 
 
+def neck_hexagon(diameter: float, course_height: float,
+                 neck_width_factor: float = DEFAULT_NECK_WIDTH_FACTOR) -> Hexagon:
+    """The Nordic knut neck for equal round logs.
+
+    Top and bottom vertices sit where the log's circle meets the logs above
+    and below in its wall (Bjork: the top/bottom width is "the width of the
+    long groove", the points "always bound to the ring"), i.e. at ``+-H/2``
+    and ``groove_width(D, H)`` apart. The middle width is
+    ``neck_width_factor * D``, kept between the groove width and ``D``.
+    """
+    w = groove_width(diameter, course_height)
+    m = min(max(neck_width_factor * diameter, w), diameter)
+    return Hexagon(w, m, course_height / 2.0)
+
+
 def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
-                 long_groove: bool = True) -> NotchPlan:
-    """Every cut for every log of ``layout``, plus fit warnings."""
+                 long_groove: bool = True, notch_top_depth: float = 0.0,
+                 neck_width_factor: float = DEFAULT_NECK_WIDTH_FACTOR) -> NotchPlan:
+    """Every cut and own removal for every log of ``layout``, plus warnings.
+
+    ``notch_top_depth`` is K3-Cottage's ``hUp`` for the saddle: how much of
+    the notch is cut into the top of the lower log (0 = all of it in the
+    underside of the upper log). The Nordic knut splits each crossing at
+    mid height between the two axes (Bjork 2021).
+    """
     if notch_type not in NOTCH_TYPES:
         raise ValueError(f"unknown notch type {notch_type!r}")
     params = layout.params
+    D, H = params.diameter, params.course_height
     plan = NotchPlan()
 
     def add(c: Cut) -> None:
         plan.cuts.setdefault(c.upper, []).append(c)
+
+    def remove(k: LogKey, r: Removal) -> None:
+        plan.removals.setdefault(k, []).append(r)
 
     # Lateral grooves between logs of one wall.
     if long_groove:
@@ -179,7 +315,6 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
                 for lo in logs[:j]:
                     if up.z - lo.z > EPS and _overlap(lo, up):
                         add(Cut("groove", key(up), key(lo), -1.0, lo.length + 1.0))
-        D, H = params.diameter, params.course_height
         w, dep = groove_width(D, H), groove_depth(D, H)
         if w > ILBA_MAX_GROOVE_FRACTION * D + EPS:
             plan.warnings.append(
@@ -197,14 +332,38 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
                 f"lateral groove depth {dep:.0f} mm exceeds ILBA's 1/4 D = "
                 f"{ILBA_MAX_GROOVE_DEPTH_FRACTION * D:.0f} mm"
             )
-    if notch_type == NOTCH_SADDLE and layout.corners:
-        D, H = params.diameter, params.course_height
+        if notch_type == NOTCH_NORDIC and w < KNL_MIN_GROOVE_FRACTION * D - EPS:
+            plan.warnings.append(
+                f"long groove (medfar) width {w:.0f} mm is below KNL-002's 45 % of D = "
+                f"{KNL_MIN_GROOVE_FRACTION * D:.0f} mm (course height at most "
+                f"{D * math.sqrt(1 - KNL_MIN_GROOVE_FRACTION ** 2):.0f} mm); "
+                "ILBA's 3/8 D maximum and KNL-002's minimum cannot both hold"
+            )
+    overlap = saddle_depth(D, H)
+    hup = 0.0
+    if notch_type == NOTCH_SADDLE:
+        hup = float(notch_top_depth)
+        if hup < -EPS or hup > overlap + EPS:
+            plan.warnings.append(
+                f"notch top depth (hUp) {hup:g} mm is outside 0 to {overlap:.0f} mm "
+                "(the crossing overlap D - H/2); clamped"
+            )
+        hup = min(max(hup, 0.0), overlap)
+        if hup < MIN_TOP_DEPTH:
+            hup = 0.0
+        if hup > 0 and layout.corners:
+            plan.warnings.append(
+                f"notch top depth (hUp) {hup:g} mm cuts a cup into the top of the lower "
+                "log, which can hold water (ILBA 3.A wants self-draining notches)"
+            )
+    if notch_type in (NOTCH_SADDLE, NOTCH_NORDIC) and layout.corners:
         left = saddle_uncut(D, H)
         if left < ILBA_MIN_UNCUT_FRACTION * D - EPS:
             plan.warnings.append(
-                f"saddle notch leaves {left:.0f} mm uncut (H/2), below ILBA's 1/3 D = "
+                f"corner notch leaves {left:.0f} mm uncut (H/2), below ILBA's 1/3 D = "
                 f"{ILBA_MIN_UNCUT_FRACTION * D:.0f} mm"
             )
+    hexagon = neck_hexagon(D, H, neck_width_factor) if notch_type == NOTCH_NORDIC else None
 
     # Corner notches.
     for c in layout.corners:
@@ -214,6 +373,20 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
         wa, wb = layout.walls[c.wall_in], layout.walls[c.wall_out]
         conflict = False
         short = None
+
+        def span(log: Log, other: Log, margin: float) -> Tuple[float, float]:
+            reach = notch_half_extent(log.diameter, other.diameter, c.angle_deg) + margin
+            sc = _axis_param(log, c.point)
+            return max(0.0, sc - reach), min(log.length, sc + reach)
+
+        if hexagon is not None:
+            # Every log through the corner is shaped to the hexagonal neck over
+            # the crossing log's footprint.
+            for w_self, w_cross in ((wa, wb), (wb, wa)):
+                other = w_cross.logs[0]
+                for lg in w_self.logs:
+                    s0, s1 = span(lg, other, 0.0)
+                    remove(key(lg), Neck(c.index, s0, s1, hexagon))
         for la in wa.logs:
             for lb in wb.logs:
                 if abs(la.z - lb.z) <= EPS:
@@ -222,10 +395,18 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
                 lo, up = (la, lb) if la.z < lb.z else (lb, la)
                 if not _overlap(lo, up):
                     continue
-                reach = notch_half_extent(up.diameter, lo.diameter, c.angle_deg)
-                half = reach + _SADDLE_MARGIN * lo.diameter
-                sc = _axis_param(lo, c.point)
-                s0, s1 = max(0.0, sc - half), min(lo.length, sc + half)
+                s0, s1 = span(lo, up, _SADDLE_MARGIN * lo.diameter)
+                if hexagon is not None:
+                    u0, u1 = span(up, lo, 0.0)
+                    f0, f1 = span(lo, up, 0.0)
+                    z_m = 0.5 * (lo.z + up.z)
+                    remove(key(lo), TopHak(key(up), c.index, z_m, u0, u1, f0, f1, hexagon))
+                    add(Cut(NOTCH_NORDIC, key(up), key(lo), s0, s1, c.index))
+                    continue
+                if hup > 0:
+                    u0, u1 = span(up, lo, _SADDLE_MARGIN * up.diameter)
+                    f0, f1 = span(lo, up, 0.0)
+                    remove(key(lo), TopHak(key(up), c.index, lo.top - hup, u0, u1, f0, f1))
                 add(Cut(NOTCH_SADDLE, key(up), key(lo), s0, s1, c.index))
         if conflict:
             plan.warnings.append(

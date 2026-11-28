@@ -30,10 +30,19 @@ floor plan and cuts the corner notches and lateral grooves automatically.
   `Projection`. Files saved before this option existed keep their
   projection (`AutoProjection` on becomes *Factor of D*, off becomes
   *Fixed*).
-* **Corner notches** (`NotchType`): *Saddle (round notch)* cuts a cup in the
-  underside of each upper log, scribed exactly to the crossing log below,
-  whose top stays round. A downward cup cannot hold water. *None* leaves
-  the logs overlapping as in step 1.
+* **Corner notches** (`NotchType`):
+  * *Saddle (round notch)* cuts a cup in the underside of each upper log,
+    scribed exactly to the crossing log below, whose top stays round. A
+    downward cup cannot hold water. `NotchTopDepth` (K3-Cottage's `hUp`,
+    default 0) moves part of the notch onto the top of the lower log; the
+    planner warns that such a cup is not self-draining (ILBA 3.A).
+  * *Nordic knut (rundknut)*: the Swedish/Norwegian double-notched corner
+    (knut, laft). Every log is shaped to a hexagonal neck where it passes
+    the corner, and gets an upper hak on its top and a lower hak on its
+    underside; the haks of two crossing logs meet midway between their
+    axes. `NeckWidthFactor` sets the neck's middle width (see the table
+    below).
+  * *None* leaves the logs overlapping as in step 1.
 * **Lateral groove** (`LongGroove`): each log is grooved along its underside
   to the shape of the log below, so courses sit exactly `CourseHeight`
   apart. For equal round logs the groove is `D - H` deep and
@@ -51,16 +60,57 @@ floor plan and cuts the corner notches and lateral grooves automatically.
   default 235 mm gives an 85 mm wide, 15 mm deep groove and leaves 117.5 mm
   (more than D/3) uncut at the notch.
 
-Not yet: other notch types (Nordic double-notched *knut* / *laft*, dovetail,
-Norwegian lock), notch relief (ILBA's concave notch profile), log profiles
-other than round, openings, taper, settling.
+![Nordic knut corner](docs/images/knut_nordic_corner.png)
+
+![Nordic knut: corner column pulled apart](docs/images/knut_nordic_exploded.png)
+
+![Nordic knut: one log from above, upper hak and neck](docs/images/knut_nordic_log_above.png)
+
+![Nordic knut: one log from below, lower hak](docs/images/knut_nordic_log_below.png)
+
+![Nordic knut: section along wall 0 through the corner centre, crossing necks as hexagons](docs/images/knut_nordic_section_along_wall0.png)
+
+### Nordic knut dimensions
+
+Main source: A. Björk, *Timmerknuten: ett grundrecept* (2021), with its
+worked example D 220 mm. "Stated" means a source gives the value; "chosen"
+means the model picks it and the sources do not settle it.
+
+| Quantity | Model | Source / status |
+| --- | --- | --- |
+| Neck section | Hexagon: 2 top, 2 middle, 2 bottom points | Stated: Björk p. 20, 32 to 33, Fig. 29/30, 48; KHM *Laftehals* (6-sided neck) |
+| Top/bottom width of the neck | Groove width `sqrt(D^2 - H^2)`, points on the log circle at `+-H/2` | Stated: "the width of the hak on the top and underside ... also the same width as the long groove", points "always bound to the ring" (Björk p. 32 to 33). Björk's 90 mm for D 220 gives H 200.7 |
+| Middle width of the neck | `NeckWidthFactor x D`, default 0.64 | Stated as 140 mm for D 220 (0.636), Björk Fig. 48; the factor scaling to other D is chosen |
+| Neck length along the log | The crossing log's footprint (`D/2` each side at 90 degrees) | Chosen |
+| Facets | Flat (axe-hewn chamfers, *överfasning* / *underfasning*) | Stated: Björk Fig. 4, 34 |
+| Hak shape | Flat faces copying the crossing neck | Stated: the lower hak is "an exact copy" of the upper one, slope inverted (Björk p. 27) |
+| Split between upper and lower hak | Midway between the two axes (`H/4` from each) | Björk's drawings stop the cuts at `U/2 - 5` and `U/2 + 5` with `U = H/2`; the model uses the middle and no gap. Plain dubbelhak split not stated in any source found |
+| Sink | Crossing walls `H/2` apart, overlap `D - H/2` | Björk: "B1 should sink half the diameter" (p. 23); with his 90 mm groove the overlap is 120 mm, not 110: the statement is approximate |
+| Long groove | Same as the other types, `sqrt(D^2 - H^2)` wide, equals the hak width | Stated (Björk p. 33). KNL-002 7.1: at least 45 % of D in outer walls, which conflicts with ILBA's 3/8 D maximum; the planner warns |
+| Caulking space (*drevning*) | Not modelled (full contact) | Björk leaves about 10 mm (p. 22, Figs. 32/33, drawings) |
+| Tröskel / inhak | Not modelled | Björk's *enkelhaksknut* has them; the plain dubbelhak does not |
+| Groove at the log end | Runs out to the end | Sv. Wikipedia "Timring": the moss groove should stop at the knut. Not modelled |
+| Projection (*knutskalle*) | Same `ProjectionMode` as the other types | No length found in any Nordic source |
+
+Compared with Björk's figures: the section along a wall through the corner
+centre (above) shows the crossing log as a hexagon straddling the joint
+between two logs of the wall and truncated top and bottom where the haks
+meet, as in his Fig. 32; the single log shows the upper hak with sloped
+walls, the flat floor and the chamfered neck of his Fig. 4, without the
+tröskel and inhak of his single-lock variant.
+
+Not yet: dovetail and Norwegian lock, notch relief (ILBA's concave notch
+profile), log profiles other than round, openings, taper, settling.
 
 ### How notching works
 
-Every cut removes the *uncut* shape of the lower log of an overlapping pair
-from the upper log, never the reverse. Each finished log is then its raw
-shape minus every lower log it overlaps, so no finished pair can intersect.
-One rule gives both the corner cups and the long grooves. Saddle tools are
+Every log first gives up its own shaping (the Nordic neck, its share of a
+joint on its top); call the result its *shaped* solid. Every cut then
+removes the shaped lower log of an overlapping pair from the upper log,
+never the reverse. Each finished log is inside its own shaped solid and
+outside every shaped lower log it overlaps, so no finished pair can
+intersect, whatever the shaping is. One rule gives the corner cups, the
+long grooves, `hUp` and both haks of the Nordic knut. Saddle tools are
 only the part of the crossing log near the corner. Logs with the same cuts
 relative to their own elevation (most courses of a wall) are built once and
 translated: a 48 log house needs 8 booleans, and a full rebuild takes about
@@ -152,6 +202,22 @@ tests/run_freecad_tests.sh       # headless FreeCAD (walls, notches) + xvfb scre
   knut has an upper and a lower *hak* around a hexagonal neck, the same for
   round and hewn logs; worked example D 220 mm, widths 90 and 140 mm, each
   log sinking D/2. Candidate for a second notch type.
+* A. Björk 2021 (above), read in full for the Nordic knut: hexagonal neck
+  rules (p. 20, 32 to 33, Fig. 48), parts of the knut (Fig. 4: överhak,
+  överfasning, tröskel, inhak, underhak, underfasning, långdrag,
+  mossränna, knutskalle), sink (p. 23), sections (Figs. 32/33), drawings
+  KBY612-02-01/02 (cut depths `U/2 -+ 5`). PDF via the DSpace API:
+  https://gupea.ub.gu.se/server/api/core/bitstreams/12249417-db97-4a40-bfa1-1c1e15973f68/content
+* KNL-002, *Bransjenorm for laftebygg* (Norwegian log building industry
+  norm), 7.1: groove (medfar) width at least 45 % of the smallest log
+  diameter in outer walls.
+  https://sag.no/wp-content/uploads/2023/10/bransjenormforlaftebyggkn-1.pdf
+* Treteknisk, *Fokus på tre* 44: cross walls sit half a log height higher;
+  under- and over-cuts lock the logs; settling 2.5 to 3 cm per metre.
+  https://www.treteknisk.no/resources/6.-publikasjoner/1.-fokus-pa-tre/Fokus-nr-44.pdf
+* Swedish Wikipedia, *Timring*: dubbelhak cuts top and underside; necks on
+  both upper and lower sides give a hexagonal section; the moss groove
+  should stop at the knut. https://sv.wikipedia.org/wiki/Timring
 * Kulturhistorisk museum (UiO), Nomina Rerum Mediaevalium, *Laftehals*:
   Norwegian/Swedish/Finnish names for the neck types (rundknut, 5- and
   6-sided necks, laxknut = dovetail).

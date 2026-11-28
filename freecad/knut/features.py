@@ -30,6 +30,7 @@ PROFILE_KINDS = ["Round"]
 #: Enumeration labels shown in the property editor -> notches.NOTCH_* codes.
 NOTCH_LABELS = {
     "Saddle (round notch)": notches.NOTCH_SADDLE,
+    "Nordic knut (rundknut)": notches.NOTCH_NORDIC,
     "None (logs overlap)": notches.NOTCH_NONE,
 }
 NOTCH_TYPES = list(NOTCH_LABELS)
@@ -122,8 +123,16 @@ class LogWallSet:
             obj.Profile = PROFILE_KINDS
         _add(obj, P + "Enumeration", "NotchType", "Corners",
              "Corner notch type. Saddle: cup on the underside of the upper log, "
-             "scribed to the crossing log below")
+             "scribed to the crossing log below (NotchTopDepth moves part of it onto "
+             "the lower log). Nordic knut: every log shaped to a hexagonal neck at the "
+             "corner, with an upper and a lower hak meeting midway between the axes")
         _set_enum(obj, "NotchType", NOTCH_TYPES)
+        _add(obj, P + "Length", "NotchTopDepth", "Corners",
+             "Saddle only: part of the notch cut into the top of the lower log "
+             "(K3-Cottage hUp; 0 = all of it in the underside of the upper log)", 0.0)
+        _add(obj, P + "Float", "NeckWidthFactor", "Corners",
+             "Nordic knut: neck width at mid height as a fraction of the diameter "
+             "(Bjork 2021: 140 mm for a 220 mm log)", notches.DEFAULT_NECK_WIDTH_FACTOR)
         _add(obj, P + "Bool", "LongGroove", "Corners",
              "Lateral groove along each log's underside, scribed to the log below", True)
         _add(obj, P + "Integer", "ActualLogCount", "Result", "Logs per wall", readonly=True)
@@ -205,7 +214,9 @@ def notch_code(obj):
 
 def notch_plan_for(obj, lay=None):
     lay = lay or layout_for(obj)
-    return notches.plan_notches(lay, notch_code(obj), long_groove=bool(obj.LongGroove))
+    return notches.plan_notches(lay, notch_code(obj), long_groove=bool(obj.LongGroove),
+                                notch_top_depth=obj.NotchTopDepth.Value,
+                                neck_width_factor=float(obj.NeckWidthFactor))
 
 
 # --------------------------------------------------------------------------

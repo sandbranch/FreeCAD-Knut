@@ -6,7 +6,7 @@ import FreeCAD as App
 import Part
 
 from .layout import Log, Wall
-from .notches import Cut, LogKey, key
+from .notches import Cut, LogKey, Neck, TopHak, key
 
 
 def _clip(solid, z, keep_above):
@@ -60,24 +60,101 @@ def baked(shape):
     return s
 
 
-def cut_tool(lower: Log, cut: Cut):
-    """The raw lower log over ``[s0, s1]`` along its axis.
+def _frame(log: Log):
+    """Origin, axis direction and lateral direction of a log's cross-section."""
+    start = App.Vector(*log.start)
+    d = App.Vector(*log.end) - start
+    d.z = 0.0
+    d.normalize()
+    n = App.Vector(-d.y, d.x, 0.0)
+    return start, d, n
+
+
+def _section_prism(log: Log, loops, s0: float, s1: float):
+    """Prism along ``log``'s axis over ``[s0, s1]`` of a planar section.
+
+    ``loops`` are closed polygons of (lateral, vertical) points relative to
+    the axis; the first is the outer boundary, any others are holes.
+    """
+    start, d, n = _frame(log)
+    z = App.Vector(0, 0, 1)
+    origin = start + d * s0
+
+    def wire(pts):
+        vs = [origin + n * a + z * v for a, v in pts]
+        return Part.makePolygon(vs + [vs[0]])
+
+    face = Part.Face([wire(lp) for lp in loops])
+    if not face.isValid():
+        face.fix(1e-7, 1e-7, 1e-7)
+    return face.extrude(d * (s1 - s0))
+
+
+def neck_solid(log: Log, neck: Neck):
+    """What a log loses to its hexagonal neck: a box section with a hexagonal
+    hole, over the neck span. Built directly, no boolean."""
+    R = log.diameter
+    outer = [(R, R), (-R, R), (-R, -R), (R, -R)]
+    hole = list(reversed(neck.hexagon.vertices()))
+    return _section_prism(log, [outer, hole], neck.s0, neck.s1)
+
+
+def tophak_solid(lower: Log, hak: TopHak, logs_by_key):
+    """The lower log's share of a joint: the crossing upper log's section
+    (hexagonal neck or round) above ``z_m``, along the upper log's axis."""
+    up = logs_by_key[hak.upper]
+    zr = hak.z_m - up.z  # floor, relative to the upper axis
+    if hak.hexagon is not None:
+        pts = hak.hexagon.clipped_above(zr)
+        return _section_prism(up, [pts], hak.u0, hak.u1)
+    # Round: circular segment of the upper log above the chord at zr.
+    R = up.diameter / 2.0
+    zr = max(min(zr, R - 1e-6), -R + 1e-6)
+    a = (R * R - zr * zr) ** 0.5
+    start, d, n = _frame(up)
+    zv = App.Vector(0, 0, 1)
+    o = App.Vector(*up.start) + d * hak.u0
+    p_r, p_l, p_t = o + n * a + zv * zr, o - n * a + zv * zr, o + zv * R
+    arc = Part.Arc(p_r, p_t, p_l).toShape()
+    chord = Part.LineSegment(p_l, p_r).toShape()
+    face = Part.Face(Part.Wire([arc, chord]))
+    return face.extrude(d * (hak.u1 - hak.u0))
+
+
+def removal_solid(log: Log, r, logs_by_key):
+    if isinstance(r, Neck):
+        return neck_solid(log, r)
+    return tophak_solid(log, r, logs_by_key)
+
+
+def cut_tool(lower: Log, cut: Cut, removals=(), logs_by_key=None):
+    """The lower log over ``[s0, s1]`` along its axis, as shaped.
 
     Only the part of the lower log that can touch the upper log matters, and
     there its raw shape is a plain cylinder (a half log's flat bottom is
-    far below), so the tool is a cylinder segment.
+    far below), so the tool starts as a cylinder segment. The lower log's
+    own removals inside the span (Nordic neck, its share of the joint) are
+    then taken off, so the upper log is cut only where the lower one keeps
+    wood.
     """
     start = App.Vector(*lower.start)
     d = (App.Vector(*lower.end) - start).normalize()
     p0 = start + d * cut.s0
-    return Part.makeCylinder(lower.diameter / 2.0, cut.s1 - cut.s0, p0, d)
+    tool = Part.makeCylinder(lower.diameter / 2.0, cut.s1 - cut.s0, p0, d)
+    if removals:
+        tool = tool.cut([removal_solid(lower, r, logs_by_key) for r in removals])
+    return tool
 
 
-def _cut_solid(log: Log, cuts, logs_by_key):
+def _cut_solid(log: Log, plan, logs_by_key):
     solid = log_solid(log)
-    if not cuts:
+    own = plan.removals_for(log)
+    cuts = plan.cuts_for(log)
+    if not cuts and not own:
         return solid
-    tools = [cut_tool(logs_by_key[c.lower], c) for c in cuts]
+    tools = [removal_solid(log, r, logs_by_key) for r in own]
+    tools += [cut_tool(logs_by_key[c.lower], c, plan.tool_removals(c), logs_by_key)
+              for c in cuts]
     result = solid.cut(tools)
     solids = result.Solids
     if len(solids) != 1:
@@ -91,7 +168,21 @@ def _r(x):
     return round(float(x), 6)
 
 
-def signature(log: Log, cuts, logs_by_key):
+def _hex_sig(h):
+    return None if h is None else (_r(h.top_w), _r(h.mid_w), _r(h.half_h))
+
+
+def _removal_sig(r, z, logs_by_key):
+    """A removal relative to elevation ``z`` (the log being built)."""
+    if isinstance(r, Neck):
+        return ("neck", _r(r.s0), _r(r.s1), _hex_sig(r.hexagon))
+    up = logs_by_key[r.upper]
+    return ("tophak", _r(up.start[0]), _r(up.start[1]), _r(up.end[0]), _r(up.end[1]),
+            _r(up.z - z), _r(up.diameter), _r(r.z_m - z), _r(r.u0), _r(r.u1),
+            _r(r.s0), _r(r.s1), _hex_sig(r.hexagon))
+
+
+def signature(log: Log, plan, logs_by_key):
     """Everything that shapes a notched log, with elevations relative to it.
 
     Two logs with equal signatures are congruent up to a vertical
@@ -104,16 +195,20 @@ def signature(log: Log, cuts, logs_by_key):
         _r(log.diameter),
         None if log.bottom_cut_z is None else _r(log.bottom_cut_z - z),
         None if log.top_cut_z is None else _r(log.top_cut_z - z),
+        tuple(sorted((_removal_sig(r, z, logs_by_key) for r in plan.removals_for(log)),
+                     key=repr)),
     )
     tools = []
-    for c in cuts:
+    for c in plan.cuts_for(log):
         lo = logs_by_key[c.lower]
         tools.append((
             c.kind,
             _r(lo.start[0]), _r(lo.start[1]), _r(lo.end[0]), _r(lo.end[1]),
             _r(lo.z - z), _r(lo.diameter), _r(c.s0), _r(c.s1),
+            tuple(sorted((_removal_sig(r, z, logs_by_key) for r in plan.tool_removals(c)),
+                         key=repr)),
         ))
-    return own, tuple(sorted(tools))
+    return own, tuple(sorted(tools, key=repr))
 
 
 #: Notched solids by signature, shared across walls and recomputes. Values
@@ -129,11 +224,11 @@ def clear_cache():
     cache_stats.update(hits=0, misses=0)
 
 
-def notched_log_solid(log: Log, cuts, logs_by_key, use_cache=True):
-    """Raw log solid minus every cut tool (grooves and notch cups)."""
+def notched_log_solid(log: Log, plan, logs_by_key, use_cache=True):
+    """Raw log minus its own removals and every cut tool (grooves, notches)."""
     if not use_cache:
-        return _cut_solid(log, cuts, logs_by_key)
-    sig = signature(log, cuts, logs_by_key)
+        return _cut_solid(log, plan, logs_by_key)
+    sig = signature(log, plan, logs_by_key)
     hit = _CACHE.get(sig)
     if hit is not None:
         _CACHE.move_to_end(sig)
@@ -143,7 +238,7 @@ def notched_log_solid(log: Log, cuts, logs_by_key, use_cache=True):
         moved.translate(App.Vector(0, 0, log.z - z0))
         return baked(moved)
     cache_stats["misses"] += 1
-    solid = baked(_cut_solid(log, cuts, logs_by_key))
+    solid = baked(_cut_solid(log, plan, logs_by_key))
     _CACHE[sig] = (solid, log.z)
     while len(_CACHE) > _CACHE_SIZE:
         _CACHE.popitem(last=False)
@@ -155,6 +250,6 @@ def wall_shape(wall: Wall, plan=None, logs_by_key=None, use_cache=True):
     if plan is None:
         return Part.makeCompound([baked(log_solid(log)) for log in wall.logs])
     return Part.makeCompound(
-        [baked(notched_log_solid(log, plan.cuts_for(log), logs_by_key, use_cache))
+        [baked(notched_log_solid(log, plan, logs_by_key, use_cache))
          for log in wall.logs]
     )

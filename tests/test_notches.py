@@ -216,3 +216,81 @@ def test_ilba_groove_depth_and_uncut_checks():
     lay = compute_layout(rectangle(6000, 4000),
                          LogParams(diameter=D, course_height=245, log_count=3))
     assert any("below ILBA's minimum of 63" in w for w in N.plan_notches(lay).warnings)
+
+
+def test_hup_moves_part_of_the_notch_onto_the_lower_log():
+    lay = compute_layout(rectangle(4000, 3000), LogParams(log_count=3))
+    plan = N.plan_notches(lay, notch_top_depth=40)
+    by_key = {N.key(lg): lg for lg in lay.logs}
+    haks = [r for r in plan.all_removals if isinstance(r, N.TopHak)]
+    saddles = [c for c in plan.all_cuts if c.kind == "saddle"]
+    # One top hak on the lower log for every saddle crossing
+    assert len(haks) == len(saddles) == 4 * 5
+    pairs = {(r.upper, lk) for lk, rs in plan.removals.items() for r in rs}
+    assert pairs == {(c.upper, c.lower) for c in saddles}
+    for lk, rs in plan.removals.items():
+        for r in rs:
+            assert r.z_m == pytest.approx(by_key[lk].top - 40) and r.hexagon is None
+    # Each saddle tool takes off exactly the lower log's hak for that corner
+    for c in saddles:
+        assert [r.upper for r in plan.tool_removals(c)] == [c.upper]
+    assert any("ILBA 3.A" in w for w in plan.warnings)
+    # hUp 0 keeps the step 2 plan: no removals at all
+    assert N.plan_notches(lay).removals == {}
+
+
+def test_hup_is_clamped_to_the_overlap():
+    lay = compute_layout(rectangle(4000, 3000), LogParams(log_count=2))
+    plan = N.plan_notches(lay, notch_top_depth=999)
+    assert any("clamped" in w for w in plan.warnings)
+    by_key = {N.key(lg): lg for lg in lay.logs}
+    for lk, rs in plan.removals.items():
+        for r in rs:
+            assert r.z_m == pytest.approx(by_key[r.upper].bottom)
+
+
+def test_neck_hexagon_vertices_on_the_circle():
+    D_, H_ = 220.0, 200.7
+    h = N.neck_hexagon(D_, H_, 140 / 220)
+    # Bjork's example: 90 mm top/bottom width, 140 mm middle width
+    assert h.top_w == pytest.approx(90, abs=0.5) and h.mid_w == pytest.approx(140)
+    for a, v in h.vertices():
+        r = math.hypot(a, v)
+        assert r <= D_ / 2 + 1e-9
+    assert math.hypot(h.top_w / 2, h.half_h) == pytest.approx(D_ / 2)
+    # Clipping at mid height keeps the top half: 4 points, widest at the floor
+    top = h.clipped_above(0.0)
+    assert len(top) == 4 and min(v for _, v in top) == pytest.approx(0)
+    q = h.clipped_above(h.half_h / 2)
+    assert {round(v, 9) for _, v in q} == {round(h.half_h / 2, 9), round(h.half_h, 9)}
+
+
+def test_nordic_plan():
+    n = 3
+    lay = compute_layout(rectangle(4000, 3000), LogParams(log_count=n))
+    plan = N.plan_notches(lay, N.NOTCH_NORDIC)
+    by_key = {N.key(lg): lg for lg in lay.logs}
+    necks = [r for r in plan.all_removals if isinstance(r, N.Neck)]
+    haks = [r for r in plan.all_removals if isinstance(r, N.TopHak)]
+    cuts = [c for c in plan.all_cuts if c.kind == "nordic"]
+    # Every log is necked at both of its corners
+    assert len(necks) == 4 * n * 2
+    assert len(haks) == len(cuts) == 4 * (2 * n - 1)
+    for lk, rs in plan.removals.items():
+        for r in rs:
+            if isinstance(r, N.TopHak):
+                lo, up = by_key[lk], by_key[r.upper]
+                assert r.z_m == pytest.approx((lo.z + up.z) / 2)
+                assert r.hexagon is not None
+    # Neck spans the crossing footprint (D/2 each side at 90 degrees)
+    for r in necks:
+        assert r.s1 - r.s0 == pytest.approx(lay.params.diameter)
+    # Nordic tools carry the lower log's neck and its hak for that corner
+    for c in cuts:
+        kinds = sorted(type(r).__name__ for r in plan.tool_removals(c))
+        assert kinds == ["Neck", "TopHak"]
+    # Defaults: ILBA's groove limit and KNL-002's 45 % cannot both hold
+    assert any("KNL-002" in w for w in plan.warnings)
+    lay2 = compute_layout(rectangle(4000, 3000), LogParams(course_height=220, log_count=2))
+    w2 = N.plan_notches(lay2, N.NOTCH_NORDIC).warnings
+    assert not any("KNL-002" in w for w in w2) and any("3/8 D" in w for w in w2)
