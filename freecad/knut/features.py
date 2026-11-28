@@ -16,7 +16,12 @@ from . import geometry, notches
 from .layout import (
     DEFAULT_COURSE_HEIGHT,
     DEFAULT_DIAMETER,
+    DEFAULT_PROFILE_WIDTH,
     DEFAULT_PROJECTION_FACTOR,
+    PROFILE_DLOG,
+    PROFILE_ROUND,
+    PROFILE_SQUARE,
+    PROFILE_TWO_SIDED,
     PROJECTION_FACTOR,
     PROJECTION_FIXED,
     PROJECTION_ILBA,
@@ -26,7 +31,14 @@ from .layout import (
     rectangle,
 )
 
-PROFILE_KINDS = ["Round"]
+#: Profile labels -> layout.PROFILE_* codes.
+PROFILE_LABELS = {
+    "Round": PROFILE_ROUND,
+    "D-log": PROFILE_DLOG,
+    "Round on two sides": PROFILE_TWO_SIDED,
+    "Square / hewn": PROFILE_SQUARE,
+}
+PROFILE_KINDS = list(PROFILE_LABELS)
 #: Enumeration labels shown in the property editor -> notches.NOTCH_* codes.
 NOTCH_LABELS = {
     "Saddle (round notch)": notches.NOTCH_SADDLE,
@@ -118,9 +130,22 @@ class LogWallSet:
         _add(obj, P + "Length", "Projection", "Logs",
              "Projection past corners in ProjectionMode 'Fixed'", 355.0)
         _add(obj, P + "Length", "BaseElevation", "Logs", "Elevation of the sill plane", 0.0)
-        _add(obj, P + "Enumeration", "Profile", "Logs", "Log profile (step 3)")
-        if not obj.Profile:
-            obj.Profile = PROFILE_KINDS
+        _add(obj, P + "Enumeration", "Profile", "Profile",
+             "Log cross-section. Round; D-log (round outside, flat inside); round on two "
+             "sides (flat inside and outside, round top and bottom, K3 'Swedish Cope'); "
+             "square / hewn (flat on all four faces, courses flat on flat)")
+        _set_enum(obj, "Profile", PROFILE_KINDS, "Round")
+        _add(obj, P + "Length", "ProfileWidth", "Profile",
+             "Round on two sides and square: width between the flat faces. D-log: from the "
+             "round outside to the flat inside face", DEFAULT_PROFILE_WIDTH)
+        _add(obj, P + "Length", "ProfileHeight", "Profile",
+             "Square / hewn: profile height; 0 = the course height (flat on flat)", 0.0)
+        _add(obj, P + "Bool", "Wane", "Profile",
+             "Square / hewn: keep the log's round corners (the hewn faces cut from a log "
+             "of Diameter)", False)
+        _add(obj, P + "Bool", "InsideLeft", "Profile",
+             "Open plans: the inside (D-log flat face) is left of the wall direction. "
+             "Closed plans take it from the plan's orientation", True)
         _add(obj, P + "Enumeration", "NotchType", "Corners",
              "Corner notch type. Saddle: cup on the underside of the upper log, "
              "scribed to the crossing log below (NotchTopDepth moves part of it onto "
@@ -204,7 +229,11 @@ def params_for(obj):
         projection_mode=mode,
         projection_factor=float(obj.ProjectionFactor),
         base=obj.BaseElevation.Value,
-        profile_kind=obj.Profile.lower(),
+        profile_kind=PROFILE_LABELS.get(obj.Profile, PROFILE_ROUND),
+        profile_width=obj.ProfileWidth.Value,
+        profile_height=obj.ProfileHeight.Value or None,
+        wane=bool(obj.Wane),
+        inside_left=None if plan_closed(obj) else bool(obj.InsideLeft),
     )
 
 

@@ -25,6 +25,11 @@ timeout 900 $CAP flatpak run --command=FreeCADCmd org.freecad.FreeCAD \
 cat tests/out/fc_joint_test.txt
 grep -q KNUT_JOINT_OK tests/out/fc_joint_test.txt || status=1
 
+timeout 900 $CAP flatpak run --command=FreeCADCmd org.freecad.FreeCAD \
+    tests/fc_profile_test.py >/dev/null 2>&1
+cat tests/out/fc_profile_test.txt
+grep -q KNUT_PROFILE_OK tests/out/fc_profile_test.txt || status=1
+
 timeout 300 xvfb-run -a -s "-screen 0 1920x1200x24" $CAP flatpak run \
     --socket=x11 --env=QT_QPA_PLATFORM=xcb org.freecad.FreeCAD tests/fc_gui_screenshot.py >/dev/null 2>&1
 cat tests/out/fc_gui_screenshot.txt
@@ -34,5 +39,10 @@ timeout 300 xvfb-run -a -s "-screen 0 1920x1200x24" $CAP flatpak run \
     --socket=x11 --env=QT_QPA_PLATFORM=xcb org.freecad.FreeCAD tests/fc_gui_nordic.py >/dev/null 2>&1
 cat tests/out/fc_gui_nordic.txt
 grep -q KNUT_GUI_NORDIC_OK tests/out/fc_gui_nordic.txt || status=1
+
+timeout 600 xvfb-run -a -s "-screen 0 1920x1200x24" $CAP flatpak run \
+    --socket=x11 --env=QT_QPA_PLATFORM=xcb org.freecad.FreeCAD tests/fc_gui_cases.py >/dev/null 2>&1
+cat tests/out/fc_gui_cases.txt
+grep -q KNUT_GUI_CASES_OK tests/out/fc_gui_cases.txt || status=1
 
 exit $status

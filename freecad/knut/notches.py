@@ -52,7 +52,19 @@ import math
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
-from .layout import EPS, ILBA_MIN_EXTENSION, Layout, Log, notch_half_extent  # noqa: F401
+from .layout import (  # noqa: F401
+    EPS,
+    FLAT_SIDED,
+    ILBA_MIN_EXTENSION,
+    PROFILE_DLOG,
+    PROFILE_ROUND,
+    PROFILE_SQUARE,
+    PROFILE_TWO_SIDED,
+    Layout,
+    Log,
+    Section,
+    notch_half_extent,
+)
 
 LogKey = Tuple[int, int]  # (wall index, course index)
 
@@ -60,6 +72,23 @@ NOTCH_NONE = "none"
 NOTCH_SADDLE = "saddle"
 NOTCH_NORDIC = "nordic"
 NOTCH_TYPES = (NOTCH_NONE, NOTCH_SADDLE, NOTCH_NORDIC)
+
+#: Which notch types each profile supports. The saddle rule (cut the upper
+#: log by the shaped lower one) is K3-Cottage's "notch by shape", valid "for
+#: walls and beams of any material": on a square log it gives a boxed lap.
+#: The Nordic knut needs the round top and bottom its hexagonal neck is
+#: bound to (Bjork 2021: the same for round and "bilat" logs, the flat
+#: sides no narrower than the hexagon's middle points), so not square logs.
+VALID_NOTCHES = {
+    PROFILE_ROUND: (NOTCH_NONE, NOTCH_SADDLE, NOTCH_NORDIC),
+    PROFILE_DLOG: (NOTCH_NONE, NOTCH_SADDLE, NOTCH_NORDIC),
+    PROFILE_TWO_SIDED: (NOTCH_NONE, NOTCH_SADDLE, NOTCH_NORDIC),
+    PROFILE_SQUARE: (NOTCH_NONE, NOTCH_SADDLE),
+}
+#: Profiles whose lateral groove is scribed to the round top of the log
+#: below (a cope). Square logs sit flat on flat (K3 square log: course
+#: height = profile height) and get no groove.
+SCRIBED = (PROFILE_ROUND, PROFILE_DLOG, PROFILE_TWO_SIDED)
 
 #: Nordic knut: neck width at the log's mid height as a fraction of D.
 #: Bjork 2021 (Timmerknuten, p. 33 and Fig. 48): 140 mm between the middle
@@ -101,6 +130,22 @@ def groove_width(diameter: float, course_height: float) -> float:
     if course_height >= diameter:
         return 0.0
     return math.sqrt(diameter * diameter - course_height * course_height)
+
+
+def section_groove(sec: Section, course_height: float) -> Tuple[float, float]:
+    """(width, depth) of the groove an equal log below cuts into ``sec``.
+
+    The overlap of two equal sections ``H`` apart is widest at mid height,
+    ``H/2`` above the lower axis, where the two outlines cross (for round
+    logs the chord ``sqrt(D^2 - H^2)``); the flat faces of a two-sided log
+    or D-log clip it. Depth is the vertical overlap, profile height - H.
+    """
+    depth = max(0.0, sec.height - course_height)
+    if depth <= EPS:
+        return 0.0, 0.0
+    l_lo, r_lo = sec.lateral_at(course_height / 2.0)
+    l_up, r_up = sec.lateral_at(-course_height / 2.0)
+    return min(l_lo, l_up) + min(r_lo, r_up), depth
 
 
 def groove_depth(diameter: float, course_height: float) -> float:
@@ -319,7 +364,15 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
         raise ValueError(f"unknown notch type {notch_type!r}")
     params = layout.params
     D, H = params.diameter, params.course_height
+    sec = layout.logs[0].section if layout.logs else params.profile.section(H)
+    kind = sec.kind
     plan = NotchPlan()
+    if notch_type not in VALID_NOTCHES.get(kind, ()):
+        plan.warnings.append(
+            f"notch type {notch_type!r} is not valid for the {kind!r} profile; "
+            "corners are cut by shape (saddle rule) instead"
+        )
+        notch_type = NOTCH_SADDLE
 
     def add(c: Cut) -> None:
         plan.cuts.setdefault(c.upper, []).append(c)
@@ -335,31 +388,45 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
                 for lo in logs[:j]:
                     if up.z - lo.z > EPS and _overlap(lo, up):
                         add(Cut("groove", key(up), key(lo), -1.0, lo.length + 1.0))
-        w, dep = groove_width(D, H), groove_depth(D, H)
-        if w > ILBA_MAX_GROOVE_FRACTION * D + EPS:
-            plan.warnings.append(
-                f"lateral groove width {w:.0f} mm (for D {D:g}, course height {H:g}) "
-                f"exceeds ILBA's 3/8 D = {ILBA_MAX_GROOVE_FRACTION * D:.0f} mm; "
-                f"a course height of at least {max_course_height_gap(D):.0f} mm keeps it within"
-            )
-        elif 0 < w < ILBA_MIN_GROOVE_WIDTH - EPS:
-            plan.warnings.append(
-                f"lateral groove width {w:.0f} mm is below ILBA's minimum of "
-                f"{ILBA_MIN_GROOVE_WIDTH:.0f} mm"
-            )
-        if dep > ILBA_MAX_GROOVE_DEPTH_FRACTION * D + EPS:
-            plan.warnings.append(
-                f"lateral groove depth {dep:.0f} mm exceeds ILBA's 1/4 D = "
-                f"{ILBA_MAX_GROOVE_DEPTH_FRACTION * D:.0f} mm"
-            )
-        if notch_type == NOTCH_NORDIC and w < KNL_MIN_GROOVE_FRACTION * D - EPS:
-            plan.warnings.append(
-                f"long groove (medfar) width {w:.0f} mm is below KNL-002's 45 % of D = "
-                f"{KNL_MIN_GROOVE_FRACTION * D:.0f} mm (course height at most "
-                f"{D * math.sqrt(1 - KNL_MIN_GROOVE_FRACTION ** 2):.0f} mm); "
-                "ILBA's 3/8 D maximum and KNL-002's minimum cannot both hold"
-            )
-    overlap = saddle_depth(D, H)
+        w, dep = section_groove(sec, H)
+        if kind == PROFILE_SQUARE:
+            if dep > EPS:
+                plan.warnings.append(
+                    f"course height {H:g} is below the square profile height "
+                    f"{sec.height:g}: each log loses {dep:g} mm across its whole underside "
+                    "(square logs sit flat on flat; set the course height to the profile height)"
+                )
+        else:
+            if kind != PROFILE_ROUND and dep > EPS and w >= sec.width - EPS:
+                plan.warnings.append(
+                    f"lateral groove ({groove_width(D, H):.0f} mm scribed) is as wide as the "
+                    f"{sec.width:g} mm flat-to-flat width: the underside is cut away completely"
+                )
+            if w > ILBA_MAX_GROOVE_FRACTION * D + EPS:
+                plan.warnings.append(
+                    f"lateral groove width {w:.0f} mm (for D {D:g}, course height {H:g}) "
+                    f"exceeds ILBA's 3/8 D = {ILBA_MAX_GROOVE_FRACTION * D:.0f} mm; "
+                    f"a course height of at least {max_course_height_gap(D):.0f} mm keeps it within"
+                )
+            elif 0 < w < ILBA_MIN_GROOVE_WIDTH - EPS:
+                plan.warnings.append(
+                    f"lateral groove width {w:.0f} mm is below ILBA's minimum of "
+                    f"{ILBA_MIN_GROOVE_WIDTH:.0f} mm"
+                )
+            if dep > ILBA_MAX_GROOVE_DEPTH_FRACTION * D + EPS:
+                plan.warnings.append(
+                    f"lateral groove depth {dep:.0f} mm exceeds ILBA's 1/4 D = "
+                    f"{ILBA_MAX_GROOVE_DEPTH_FRACTION * D:.0f} mm"
+                )
+            if notch_type == NOTCH_NORDIC and w < KNL_MIN_GROOVE_FRACTION * D - EPS:
+                plan.warnings.append(
+                    f"long groove (medfar) width {w:.0f} mm is below KNL-002's 45 % of D = "
+                    f"{KNL_MIN_GROOVE_FRACTION * D:.0f} mm (course height at most "
+                    f"{D * math.sqrt(1 - KNL_MIN_GROOVE_FRACTION ** 2):.0f} mm); "
+                    "ILBA's 3/8 D maximum and KNL-002's minimum cannot both hold"
+                )
+    Hp = sec.height  # profile height (D for round logs)
+    overlap = saddle_depth(Hp, H)
     hup = 0.0
     if notch_type == NOTCH_SADDLE:
         hup = float(notch_top_depth)
@@ -377,18 +444,26 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
                 "log, which can hold water (ILBA 3.A wants self-draining notches)"
             )
     if notch_type in (NOTCH_SADDLE, NOTCH_NORDIC) and layout.corners:
-        left = saddle_uncut(D, H)
-        if left < ILBA_MIN_UNCUT_FRACTION * D - EPS:
+        left = saddle_uncut(Hp, H)
+        if left < ILBA_MIN_UNCUT_FRACTION * Hp - EPS:
             plan.warnings.append(
                 f"corner notch leaves {left:.0f} mm uncut (H/2), below ILBA's 1/3 D = "
-                f"{ILBA_MIN_UNCUT_FRACTION * D:.0f} mm"
+                f"{ILBA_MIN_UNCUT_FRACTION * Hp:.0f} mm"
             )
     hexagon = neck_hexagon(D, H, neck_width_factor) if notch_type == NOTCH_NORDIC else None
+    if hexagon is not None and kind != PROFILE_ROUND and layout.corners:
+        l_mid, r_mid = sec.lateral_at(0.0)
+        if min(l_mid, r_mid) < hexagon.mid_w / 2.0 - EPS:
+            plan.warnings.append(
+                f"the flat faces ({2 * min(l_mid, r_mid):.0f} mm across at the axis) are "
+                f"narrower than the knut neck ({hexagon.mid_w:.0f} mm); Bjork 2021: the sides "
+                "of a hewn log cannot be narrower than the hexagon's middle points"
+            )
     gap = max(0.0, float(notch_gap))
-    if gap > EPS and notch_type != NOTCH_NONE and gap > 0.5 * saddle_uncut(D, H):
+    if gap > EPS and notch_type != NOTCH_NONE and gap > 0.5 * saddle_uncut(Hp, H):
         plan.warnings.append(
             f"notch gap {gap:g} mm is more than half the wood left at the corner "
-            f"({saddle_uncut(D, H):.0f} mm); the joint will be loose"
+            f"({saddle_uncut(Hp, H):.0f} mm); the joint will be loose"
         )
 
     # Corner notches.
@@ -401,7 +476,8 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
         short = None
 
         def span(log: Log, other: Log, margin: float) -> Tuple[float, float]:
-            reach = notch_half_extent(log.diameter, other.diameter, c.angle_deg) + margin
+            reach = notch_half_extent(2 * log.half_width, 2 * other.half_width,
+                                      c.angle_deg) + margin
             sc = _axis_param(log, c.point)
             return max(0.0, sc - reach), min(log.length, sc + reach)
 
@@ -421,7 +497,7 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
                 lo, up = (la, lb) if la.z < lb.z else (lb, la)
                 if not _overlap(lo, up):
                     continue
-                s0, s1 = span(lo, up, _SADDLE_MARGIN * lo.diameter)
+                s0, s1 = span(lo, up, _SADDLE_MARGIN * lo.section.bound * 2)
                 if hexagon is not None:
                     u0, u1 = span(up, lo, 0.0)
                     f0, f1 = span(lo, up, 0.0)
@@ -431,7 +507,7 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
                     add(Cut(NOTCH_NORDIC, key(up), key(lo), s0, s1, c.index))
                     continue
                 if hup > 0:
-                    u0, u1 = span(up, lo, _SADDLE_MARGIN * up.diameter)
+                    u0, u1 = span(up, lo, _SADDLE_MARGIN * up.section.bound * 2)
                     f0, f1 = span(lo, up, 0.0)
                     z_m = lo.top - hup
                     z_lo = max(z_m - gap / 2, up.bottom)
@@ -450,7 +526,10 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
             (wa, wb, wa.projection_end),
             (wb, wa, wb.projection_start),
         ):
-            ext = extension_past_notch(proj, params.diameter, params.diameter, c.angle_deg)
+            if params.flush_corners:
+                continue  # ILBA 2.E.2 exempts dovetails (flush corners)
+            w = 2 * w_self.logs[0].half_width if w_self.logs else params.diameter
+            ext = extension_past_notch(proj, w, w, c.angle_deg)
             if ext < ILBA_MIN_EXTENSION - EPS:
                 short = ext if short is None else min(short, ext)
         if short is not None:

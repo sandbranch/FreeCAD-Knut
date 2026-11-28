@@ -21,8 +21,10 @@ Conventions (millimetres, Z up):
   end half a course lower than the walls that start with a whole log.
 
 Corner notches and lateral grooves are planned in ``notches.py`` from these
-records (``Corner.notch`` holds the chosen type); profiles other than round
-(``LogParams.profile``) are reserved for step 3.
+records (``Corner.notch`` holds the chosen type). Each log carries its
+cross-section (:class:`Section`, from the :class:`Profile`), so nothing
+downstream assumes a round log: ``D/2`` above is the profile's extent
+below its axis.
 """
 
 from __future__ import annotations
@@ -87,21 +89,177 @@ class LayoutError(ValueError):
     """Raised for input that cannot produce a log layout at all."""
 
 
-@dataclass(frozen=True)
-class RoundProfile:
-    """A round log cross section. Placeholder for the step 3 profile system."""
+PROFILE_ROUND = "round"
+PROFILE_DLOG = "dlog"
+PROFILE_TWO_SIDED = "two_sided"
+PROFILE_SQUARE = "square"
+PROFILE_KINDS = (PROFILE_ROUND, PROFILE_DLOG, PROFILE_TWO_SIDED, PROFILE_SQUARE)
+#: Profiles with flat vertical faces on both sides (inside and outside).
+FLAT_SIDED = (PROFILE_TWO_SIDED, PROFILE_SQUARE)
 
-    diameter: float
-    kind: str = "round"
+#: Default sawn/hewn width between the flat faces of a two-sided or square
+#: log, and from the round outside to the flat inside of a D-log, for the
+#: default 250 mm log. K3-Cottage's Swedish Cope example is 200 wide from a
+#: 300 log; 200 from 250 leaves the faces well clear of the groove edges.
+DEFAULT_PROFILE_WIDTH = 200.0
+
+INF = math.inf
+
+
+@dataclass(frozen=True)
+class Section:
+    """A log cross-section: a circle clipped by a box, in the log's own frame.
+
+    Lateral coordinate ``u`` points to the left of the log's direction,
+    vertical ``v`` up, both relative to the axis. The wood is the disc of
+    ``radius`` (no disc when None) intersected with the box
+    ``-right <= u <= left``, ``-bottom <= v <= top`` (``INF`` = unclipped).
+    Every profile is one of these: round (disc only), D-log (disc with one
+    side cut flat), round on two sides (disc between two flat faces),
+    square/hewn (box, or box within the disc when the wane is kept).
+    """
+
+    kind: str
+    radius: Optional[float]
+    left: float = INF
+    right: float = INF
+    top: float = INF
+    bottom: float = INF
+
+    def _r(self) -> float:
+        return INF if self.radius is None else self.radius
+
+    @property
+    def is_round(self) -> bool:
+        """A plain full circle (the fast cylinder path in the geometry)."""
+        return self.radius is not None and all(
+            x >= self.radius for x in (self.left, self.right, self.top, self.bottom))
+
+    @property
+    def above(self) -> float:
+        """Extent above the axis."""
+        return min(self._r(), self.top)
+
+    @property
+    def below(self) -> float:
+        """Extent below the axis."""
+        return min(self._r(), self.bottom)
 
     @property
     def height(self) -> float:
-        """Full height of the uncut profile."""
-        return self.diameter
+        return self.above + self.below
+
+    @property
+    def u_left(self) -> float:
+        return min(self._r(), self.left)
+
+    @property
+    def u_right(self) -> float:
+        return min(self._r(), self.right)
+
+    @property
+    def half_width(self) -> float:
+        """Largest lateral extent either side of the axis."""
+        return max(self.u_left, self.u_right)
 
     @property
     def width(self) -> float:
-        return self.diameter
+        return self.u_left + self.u_right
+
+    @property
+    def bound(self) -> float:
+        """Half size of a square that surely holds the section."""
+        return max(self.above, self.below, self.u_left, self.u_right)
+
+    def lateral_at(self, v: float) -> Tuple[float, float]:
+        """(left, right) extents of the wood at height ``v``; (0, 0) outside."""
+        if v > self.above + EPS or v < -self.below - EPS:
+            return (0.0, 0.0)
+        r = self._r()
+        c = math.sqrt(max(r * r - v * v, 0.0)) if r < INF else INF
+        return (min(c, self.left), min(c, self.right))
+
+    @property
+    def flat_sides(self) -> bool:
+        """Flat vertical faces on both sides."""
+        r = self._r()
+        return self.left < r and self.right < r
+
+    @property
+    def flat_top(self) -> bool:
+        return self.top < self._r()
+
+    @property
+    def flat_bottom(self) -> bool:
+        return self.bottom < self._r()
+
+    def mirrored(self) -> "Section":
+        return Section(self.kind, self.radius, self.right, self.left, self.top, self.bottom)
+
+
+@dataclass(frozen=True)
+class Profile:
+    """A log profile (K3-Cottage profile catalog, cadwork log profiles).
+
+    * ``round``: round log of ``diameter`` (K3 "round log").
+    * ``dlog``: D-log, round outside, sawn flat on the inside; ``width``
+      runs from the round outside to the flat inside face.
+    * ``two_sided``: round on two sides, sawn or hewn flat inside and out to
+      ``width``, round top and bottom (K3 "Swedish Cope square log",
+      Bjork's "bilat timmer").
+    * ``square``: square or broad-axe hewn timber, ``width`` x ``height``
+      (``height`` None: the course height, so courses sit flat on flat).
+      ``wane`` keeps the log's round corners where the hewn faces do not
+      reach them (box within a disc of ``diameter``).
+    """
+
+    kind: str = PROFILE_ROUND
+    diameter: float = DEFAULT_DIAMETER
+    width: Optional[float] = None
+    height: Optional[float] = None
+    wane: bool = False
+
+    def section(self, course_height: float, inside_left: bool = True) -> Section:
+        R = self.diameter / 2.0
+        W = self.width if self.width is not None else DEFAULT_PROFILE_WIDTH
+        if self.kind == PROFILE_ROUND:
+            return Section(self.kind, R)
+        if self.kind == PROFILE_TWO_SIDED:
+            return Section(self.kind, R, W / 2.0, W / 2.0)
+        if self.kind == PROFILE_DLOG:
+            flat = W - R  # inside face, measured from the axis
+            s = Section(self.kind, R, flat, INF)
+            return s if inside_left else s.mirrored()
+        if self.kind == PROFILE_SQUARE:
+            h = self.height if self.height is not None else course_height
+            return Section(self.kind, R if self.wane else None, W / 2.0, W / 2.0,
+                           h / 2.0, h / 2.0)
+        raise LayoutError(f"unknown profile kind {self.kind!r}")
+
+    def check(self, course_height: float) -> List[str]:
+        """Problems that make the profile impossible (raised) or odd (returned)."""
+        R = self.diameter / 2.0
+        W = self.width if self.width is not None else DEFAULT_PROFILE_WIDTH
+        out: List[str] = []
+        if self.kind == PROFILE_TWO_SIDED and not 0 < W < self.diameter:
+            raise LayoutError(f"two-sided width {W:g} must be between 0 and the diameter")
+        if self.kind == PROFILE_DLOG and not R < W < self.diameter:
+            raise LayoutError(
+                f"D-log width {W:g} must be between the radius {R:g} and the diameter")
+        if self.kind == PROFILE_SQUARE:
+            h = self.height if self.height is not None else course_height
+            if W <= 0 or h <= 0:
+                raise LayoutError("square profile width and height must be positive")
+            if self.wane and (W / 2) ** 2 + (h / 2) ** 2 <= R * R:
+                out.append(
+                    f"square profile {W:g} x {h:g} fits inside the {self.diameter:g} log: "
+                    "no wane left")
+        return out
+
+
+#: Kept for scripts written against step 1/2.
+def RoundProfile(diameter: float) -> Profile:  # noqa: N802
+    return Profile(PROFILE_ROUND, diameter)
 
 
 @dataclass
@@ -132,14 +290,28 @@ class LogParams:
     #: Multiple of the diameter used in ``PROJECTION_FACTOR`` mode.
     projection_factor: float = DEFAULT_PROJECTION_FACTOR
     base: float = 0.0
-    #: Reserved for step 3. Only "round" exists today.
-    profile_kind: str = "round"
+    #: ``PROFILE_ROUND``, ``PROFILE_DLOG``, ``PROFILE_TWO_SIDED`` or
+    #: ``PROFILE_SQUARE``; see :class:`Profile`.
+    profile_kind: str = PROFILE_ROUND
+    #: Flat-to-flat width (two-sided, square) or round-to-flat width (D-log).
+    profile_width: Optional[float] = None
+    #: Square only: profile height (None = course height).
+    profile_height: Optional[float] = None
+    #: Square only: keep the round corners of a log of ``diameter``.
+    wane: bool = False
+    #: Which side of each wall is the inside (D-log flat face). None: for a
+    #: closed plan from its orientation, for an open plan the left side.
+    inside_left: Optional[bool] = None
+    #: Log ends stop flush with the crossing wall's outer face (dovetail
+    #: corners have no projection) instead of following ``projection_mode``.
+    flush_corners: bool = False
 
     @property
-    def profile(self) -> RoundProfile:
-        if self.profile_kind != "round":
+    def profile(self) -> Profile:
+        if self.profile_kind not in PROFILE_KINDS:
             raise LayoutError(f"unknown profile kind {self.profile_kind!r}")
-        return RoundProfile(self.diameter)
+        return Profile(self.profile_kind, self.diameter, self.profile_width,
+                       self.profile_height, self.wane)
 
     @property
     def resolved_projection_mode(self) -> str:
@@ -158,7 +330,23 @@ class LogParams:
             return float(self.projection)
         if mode == PROJECTION_FACTOR:
             return self.projection_factor * self.diameter
-        return notch_half_extent(self.diameter, self.diameter, angle_deg) + ILBA_MIN_EXTENSION
+        w = self.plan_width
+        return notch_half_extent(w, w, angle_deg) + ILBA_MIN_EXTENSION
+
+    @property
+    def plan_width(self) -> float:
+        """Width of a log seen from above (twice its largest half width)."""
+        return 2.0 * self.profile.section(self.course_height).half_width
+
+    def flush_projection(self, angle_deg: float = 90.0) -> float:
+        """Projection that ends a log flush with the crossing wall's face."""
+        a = math.radians(angle_deg)
+        s = abs(math.sin(a))
+        if s < 1e-6:
+            return 0.0
+        w = self.plan_width / 2.0
+        # The crossing log's outer face meets this log's axis at w / sin a.
+        return w / s
 
     @property
     def effective_projection(self) -> float:
@@ -194,6 +382,12 @@ class Log:
     top_cut_z: Optional[float] = None
     start_corner: Optional[int] = None
     end_corner: Optional[int] = None
+    #: Cross-section in the log's own frame; None means round of ``diameter``.
+    section: Optional[Section] = None
+
+    def __post_init__(self):
+        if self.section is None:
+            self.section = Section(PROFILE_ROUND, self.diameter / 2.0)
 
     @property
     def length(self) -> float:
@@ -205,13 +399,17 @@ class Log:
 
     @property
     def bottom(self) -> float:
-        b = self.z - self.diameter / 2.0
+        b = self.z - self.section.below
         return max(b, self.bottom_cut_z) if self.bottom_cut_z is not None else b
 
     @property
     def top(self) -> float:
-        t = self.z + self.diameter / 2.0
+        t = self.z + self.section.above
         return min(t, self.top_cut_z) if self.top_cut_z is not None else t
+
+    @property
+    def half_width(self) -> float:
+        return self.section.half_width
 
 
 @dataclass
@@ -300,14 +498,24 @@ def log_count_for_height(params: LogParams) -> int:
     """Largest log count whose tallest wall top stays within wall_height.
 
     The tallest walls are the ones starting with a whole log: their top is
-    ``D + (N - 1) * H`` above the base.
+    ``D + (N - 1) * H`` above the base (``D`` the profile height).
     """
-    D, H, Hw = params.diameter, params.course_height, params.wall_height
+    H, Hw = params.course_height, params.wall_height
+    D = params.profile.section(H).height
     if Hw is None:
         raise LayoutError("wall_height is not set")
     if Hw < D - EPS:
-        raise LayoutError(f"wall height {Hw} is less than one log diameter {D}")
+        raise LayoutError(f"wall height {Hw} is less than one log height {D}")
     return int(math.floor((Hw - D) / H + 1e-9)) + 1
+
+
+def _signed_area(pts: Sequence[Point2]) -> float:
+    a = 0.0
+    for i in range(len(pts)):
+        x0, y0 = pts[i - 1]
+        x1, y1 = pts[i]
+        a += x0 * y1 - x1 * y0
+    return a / 2.0
 
 
 def _turn_angle(u: Point2, v: Point2) -> float:
@@ -324,9 +532,14 @@ def compute_layout(points: Sequence[Point2], params: LogParams, closed: bool = T
     if H <= 0:
         raise LayoutError("course height must be positive")
     warnings: List[str] = []
-    if H > D + EPS:
+    profile = params.profile
+    warnings += profile.check(H)
+    sec0 = profile.section(H)
+    if H > sec0.height + EPS:
+        what = "log diameter" if sec0.kind == PROFILE_ROUND else "profile height"
         warnings.append(
-            f"course height {H} exceeds log diameter {D}: logs in a wall will not touch"
+            f"course height {H:g} exceeds {what} {sec0.height:g}: logs in a wall will not "
+            f"touch ({H - sec0.height:g} mm chinking gap)"
         )
 
     pts = clean_plan(points, closed)
@@ -383,7 +596,20 @@ def compute_layout(points: Sequence[Point2], params: LogParams, closed: bool = T
             )
 
     def proj(ci: Optional[int]) -> float:
-        return 0.0 if ci is None else params.projection_at(corners[ci].angle_deg)
+        if ci is None:
+            return 0.0
+        if params.flush_corners:
+            return params.flush_projection(corners[ci].angle_deg)
+        return params.projection_at(corners[ci].angle_deg)
+
+    # Inside side of each wall (the D-log's flat face).
+    if params.inside_left is not None:
+        inside_left = bool(params.inside_left)
+    elif closed:
+        inside_left = _signed_area(pts) >= 0.0  # counter-clockwise: inside on the left
+    else:
+        inside_left = True
+    section = profile.section(H, inside_left)
 
     walls: List[Wall] = []
     for i, (a, b) in enumerate(walls_ends):
@@ -395,8 +621,8 @@ def compute_layout(points: Sequence[Point2], params: LogParams, closed: bool = T
         sx, sy = a[0] - u[0] * p0, a[1] - u[1] * p0
         ex, ey = b[0] + u[0] * p1, b[1] + u[1] * p1
         for k in range(n_logs):
-            z = params.base + D / 2.0 + (k - s / 2.0) * H
-            cut = params.base if z - D / 2.0 < params.base - EPS else None
+            z = params.base + section.below + (k - s / 2.0) * H
+            cut = params.base if z - section.below < params.base - EPS else None
             wall.logs.append(
                 Log(
                     wall=i,
@@ -408,6 +634,7 @@ def compute_layout(points: Sequence[Point2], params: LogParams, closed: bool = T
                     bottom_cut_z=cut,
                     start_corner=corner_at_start[i],
                     end_corner=corner_at_end[i],
+                    section=section,
                 )
             )
         walls.append(wall)

@@ -10,6 +10,8 @@ floor plan and cuts the corner notches and lateral grooves automatically.
 
 ![One log from below: cups at the corners, lateral groove along the underside](docs/images/knut_log_underside.png)
 
+![Profiles: round, D-log, round on two sides, square / hewn with and without wane; insets are sections through one wall](docs/images/knut_profiles.png)
+
 ## What it does today
 
 * **Log walls** command: select a wire or sketch (closed or open), or select
@@ -30,6 +32,26 @@ floor plan and cuts the corner notches and lateral grooves automatically.
   `Projection`. Files saved before this option existed keep their
   projection (`AutoProjection` on becomes *Factor of D*, off becomes
   *Fixed*).
+* **Log profiles** (`Profile`, group *Profile*), swappable on an existing
+  house; walls, notches and grooves follow the profile:
+  * *Round* (default).
+  * *D-log*: round outside, sawn flat inside. `ProfileWidth` runs from the
+    round outside to the flat face. The inside is taken from the plan's
+    orientation for closed plans and from `InsideLeft` for open ones.
+  * *Round on two sides*: flat inside and outside faces `ProfileWidth`
+    apart, round top and bottom (K3-Cottage's "Swedish Cope square log",
+    Björk's *bilat timmer*). The groove is still scribed to the round top
+    of the log below.
+  * *Square / hewn*: `ProfileWidth` x `ProfileHeight` (0 = the course
+    height, so courses sit flat on flat, as in K3-Cottage's square log
+    where course height equals profile height). No lateral groove. `Wane`
+    keeps the round corners of a log of `Diameter` where hewn faces do not
+    reach them. A profile height below the course height leaves a chinking
+    gap (warned).
+  * Every profile is one shape: the log's circle clipped by a box
+    (`layout.Section`), so the notch rule and the zero-interference proof
+    are unchanged. Notch types valid per profile (others fall back to the
+    by-shape saddle rule with a warning): see the table below.
 * **Corner notches** (`NotchType`):
   * *Saddle (round notch)* cuts a cup in the underside of each upper log,
     scribed exactly to the crossing log below, whose top stays round. A
@@ -108,8 +130,17 @@ meet, as in his Fig. 32; the single log shows the upper hak with sloped
 walls, the flat floor and the chamfered neck of his Fig. 4, without the
 tröskel and inhak of his single-lock variant.
 
-Not yet: dovetail and Norwegian lock, notch relief (ILBA's concave notch
-profile), log profiles other than round, openings, taper, settling.
+Not yet: Norwegian lock, notch relief (ILBA's concave notch profile),
+taper, settling.
+
+### Notch types per profile
+
+| Profile | Saddle (by shape) | Nordic knut | None |
+| --- | --- | --- | --- |
+| Round | yes (round notch) | yes | yes |
+| D-log | yes | yes, warns if the flat face cuts into the neck | yes |
+| Round on two sides | yes | yes, warns if the faces are narrower than the neck (Björk: the sides of a hewn log "cannot be narrower than the width of the hexagon's corners") | yes |
+| Square / hewn | yes: a boxed lap (K3-Cottage "notch by shape", "for walls and beams of any material") | refused: the neck is bound to the round top and bottom | yes |
 
 ### How notching works
 
@@ -188,6 +219,21 @@ FUSE), with the screenshot tests under xvfb.
   log". https://patents.google.com/patent/US4034527
 * ILBA, *Glossary of Log Building Terms* (From Land to Lockup reprint):
   course, lateral groove, scribe, scribe-fit, sill log.
+* K3-Cottage User Guide v7.2, "Profile Catalog" (pp. 35 to 38): three
+  profile types. Round log (Width = diameter, HRow "the key parameter",
+  groove width DCut calculated); square log (Width, HRow, profile Height,
+  Dcut = "width of the upper log face between chamfered corners", optional
+  vertical notches); Swedish Cope square log (Width of the sawn faces, log
+  diameter H, rounding height, HRow calculated). Its figure shows the
+  square log stacked flat on flat (HRow = Height = 200) and the Swedish Cope
+  log with flat vertical sides, round top and a cope on the underside.
+  "Marking Notches" (p. 146): joint Type 1 "by shape: crossing logs are cut
+  according to the shape of each other ... for walls and beams of any
+  material".
+* Björk 2021 (below), section 2.1.3 "Knuten i rundtimmer och timmer med
+  bilade sidor": the neck dimensions are the same for round and hewn logs,
+  and "det bilade timrets sidor inte kan vara smalare än bredden på
+  sexkantens hörn".
 * ILBA, *2000 Log Building Standards, Section A* (for residential,
   handcrafted, interlocking, scribe-fit construction; third party copy):
   2.D.4 long groove at most 3/8 of the log diameter; 2.A.1 and 2.C.1 wall

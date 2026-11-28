@@ -59,13 +59,67 @@ def _cylinder(radius, length, start, direction):
     return c
 
 
+def _frame_matrix(log: Log, s0: float = 0.0, lift: float = 0.0):
+    """Local (lateral, vertical, axis) -> world, origin on the axis at ``s0``."""
+    start, d, n = _frame(log)
+    o = start + d * s0 + App.Vector(0, 0, lift)
+    return App.Matrix(n.x, 0, d.x, o.x,
+                      n.y, 0, d.y, o.y,
+                      n.z, 1, d.z, o.z,
+                      0, 0, 0, 1)
+
+
+def section_face(sec, clip_above=None):
+    """The section as a planar face in local XY (x lateral, y vertical).
+
+    The disc is built with its seam at the bottom (local -Y), like the
+    cylinders. ``clip_above`` keeps only the part with y >= that value.
+    """
+    big = 2.0 * sec.bound + 10.0
+
+    def lim(x):
+        return min(x, big)
+
+    x0, x1 = -lim(sec.right), lim(sec.left)
+    y0, y1 = -lim(sec.bottom), lim(sec.top)
+    if clip_above is not None:
+        y0 = max(y0, clip_above)
+    box = Part.Face(Part.makePolygon([App.Vector(x0, y0, 0), App.Vector(x1, y0, 0),
+                                      App.Vector(x1, y1, 0), App.Vector(x0, y1, 0),
+                                      App.Vector(x0, y0, 0)]))
+    if sec.radius is None:
+        return box
+    disc = Part.Face(Part.Wire(Part.makeCircle(sec.radius, App.Vector(), App.Vector(0, 0, 1),
+                                               -90, 270)))
+    if sec.is_round and clip_above is None:
+        return disc
+    faces = disc.common(box).Faces
+    if len(faces) != 1:
+        raise RuntimeError(f"profile section has {len(faces)} faces")
+    return faces[0]
+
+
+def section_prism(log: Log, s0: float, s1: float, clip_above=None, lift=0.0):
+    """The log's section extruded along its axis over ``[s0, s1]``.
+
+    ``clip_above`` is relative to the axis; ``lift`` raises the prism.
+    """
+    face = section_face(log.section, clip_above)
+    face.transformShape(_frame_matrix(log, s0, lift), False)
+    start, d, n = _frame(log)
+    return face.extrude(d * (s1 - s0))
+
+
 def log_solid(log: Log):
-    """Solid for one round log (step 3 will dispatch on the profile here)."""
+    """Solid for one log: a cylinder when round, else its section extruded."""
     start = App.Vector(*log.start)
     end = App.Vector(*log.end)
     axis = end - start
     length = axis.Length
-    solid = _cylinder(log.diameter / 2.0, length, start, axis)
+    if log.section.is_round:
+        solid = _cylinder(log.diameter / 2.0, length, start, axis)
+    else:
+        solid = section_prism(log, 0.0, length)
     if log.bottom_cut_z is not None:
         solid = _clip(solid, log.bottom_cut_z, keep_above=True)
     if log.top_cut_z is not None:
@@ -120,7 +174,7 @@ def _section_prism(log: Log, loops, s0: float, s1: float):
 def neck_solid(log: Log, neck: Neck):
     """What a log loses to its hexagonal neck: a box section with a hexagonal
     hole, over the neck span. Built directly, no boolean."""
-    R = log.diameter
+    R = 2.0 * log.section.bound
     outer = [(R, R), (-R, R), (-R, -R), (R, -R)]
     hole = list(reversed(neck.hexagon.vertices()))
     return _section_prism(log, [outer, hole], neck.s0, neck.s1)
@@ -152,7 +206,9 @@ def tophak_solid(lower: Log, hak: TopHak, logs_by_key, as_tool=False):
     if hak.hexagon is not None:
         pts = hak.hexagon.clipped_above(zr)
         return _section_prism(up, [pts], hak.u0, hak.u1)
-    return _round_segment_prism(up, 0.0, zr, hak.u0, hak.u1)
+    if up.section.is_round:
+        return _round_segment_prism(up, 0.0, zr, hak.u0, hak.u1)
+    return section_prism(up, hak.u0, hak.u1, clip_above=zr)
 
 
 def removal_solid(log: Log, r, logs_by_key, as_tool=False):
@@ -174,14 +230,22 @@ def cut_tool(lower: Log, cut: Cut, removals=(), logs_by_key=None):
     start = App.Vector(*lower.start)
     d = (App.Vector(*lower.end) - start).normalize()
     p0 = start + d * cut.s0
-    tool = _cylinder(lower.diameter / 2.0, cut.s1 - cut.s0, p0, d)
+    if lower.section.is_round:
+        tool = _cylinder(lower.diameter / 2.0, cut.s1 - cut.s0, p0, d)
+    else:
+        tool = section_prism(lower, cut.s0, cut.s1)
     if removals:
         tool = tool.cut([removal_solid(lower, r, logs_by_key, as_tool=True)
                          for r in removals])
     if cut.gap > 0:
-        # Crown gap: the lower circle lifted by ``gap``, above the lower top.
-        R = lower.diameter / 2.0
-        cap = _round_segment_prism(lower, cut.gap, R - cut.gap, cut.s0, cut.s1)
+        if lower.section.is_round:
+            # Crown gap: the lower circle lifted by ``gap``, above the lower top.
+            R = lower.diameter / 2.0
+            cap = _round_segment_prism(lower, cut.gap, R - cut.gap, cut.s0, cut.s1)
+        else:
+            # The lower section lifted by ``gap``: opens the joint by ``gap``
+            # over the top of the lower log.
+            cap = section_prism(lower, cut.s0, cut.s1, lift=cut.gap)
         tool = tool.fuse(cap)
     return tool
 
@@ -208,6 +272,12 @@ def _r(x):
     return round(float(x), 6)
 
 
+def _sec_sig(sec):
+    def f(x):
+        return None if x is None or x == float("inf") else _r(x)
+    return (sec.kind, f(sec.radius), f(sec.left), f(sec.right), f(sec.top), f(sec.bottom))
+
+
 def _hex_sig(h):
     return None if h is None else (_r(h.top_w), _r(h.mid_w), _r(h.half_h))
 
@@ -218,7 +288,7 @@ def _removal_sig(r, z, logs_by_key):
         return ("neck", _r(r.s0), _r(r.s1), _hex_sig(r.hexagon))
     up = logs_by_key[r.upper]
     return ("tophak", _r(up.start[0]), _r(up.start[1]), _r(up.end[0]), _r(up.end[1]),
-            _r(up.z - z), _r(up.diameter), _r(r.z_m - z), _r(r.tool_floor - z),
+            _r(up.z - z), _r(up.diameter), _sec_sig(up.section), _r(r.z_m - z), _r(r.tool_floor - z),
             _r(r.u0), _r(r.u1), _r(r.s0), _r(r.s1), _hex_sig(r.hexagon))
 
 
@@ -232,7 +302,7 @@ def signature(log: Log, plan, logs_by_key):
     z = log.z
     own = (
         _r(log.start[0]), _r(log.start[1]), _r(log.end[0]), _r(log.end[1]),
-        _r(log.diameter),
+        _r(log.diameter), _sec_sig(log.section),
         None if log.bottom_cut_z is None else _r(log.bottom_cut_z - z),
         None if log.top_cut_z is None else _r(log.top_cut_z - z),
         tuple(sorted((_removal_sig(r, z, logs_by_key) for r in plan.removals_for(log)),
@@ -244,7 +314,7 @@ def signature(log: Log, plan, logs_by_key):
         tools.append((
             c.kind,
             _r(lo.start[0]), _r(lo.start[1]), _r(lo.end[0]), _r(lo.end[1]),
-            _r(lo.z - z), _r(lo.diameter), _r(c.s0), _r(c.s1), _r(c.gap),
+            _r(lo.z - z), _r(lo.diameter), _sec_sig(lo.section), _r(c.s0), _r(c.s1), _r(c.gap),
             tuple(sorted((_removal_sig(r, z, logs_by_key) for r in plan.tool_removals(c)),
                          key=repr)),
         ))

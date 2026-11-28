@@ -1,0 +1,132 @@
+"""GUI screenshots of profiles and later features (needs a real X server,
+see run_freecad_tests.sh). Log: tests/out/fc_gui_cases.txt, marker
+KNUT_GUI_CASES_OK. Images: tests/out/knut_<case>_*.png
+
+KNUT_CASES (comma separated) limits the cases; default all.
+"""
+import os
+import sys
+import traceback
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fc_util as U  # noqa: E402
+
+log = U.Log("fc_gui_cases")
+OUT = U.OUT
+
+WOOD = (0.76, 0.56, 0.33)
+PINK = (0.85, 0.55, 0.55)
+ORANGE = (0.93, 0.72, 0.45)
+BLUE = (0.55, 0.65, 0.85)
+
+
+def cases():
+    from freecad.knut.layout import rectangle
+    rect = rectangle(3000, 2400)
+    return {
+        "round": dict(points=rect, kw=dict(LogCount=6)),
+        "dlog": dict(points=rect, kw=dict(LogCount=6, Profile="D-log")),
+        "twosided": dict(points=rect, kw=dict(LogCount=6, Profile="Round on two sides")),
+        "square": dict(points=rect, kw=dict(LogCount=6, Profile="Square / hewn")),
+        "squarewane": dict(points=rect, kw=dict(LogCount=6, Profile="Square / hewn",
+                                                 Wane=True)),
+    }
+
+
+try:
+    import FreeCAD as App
+    import FreeCADGui as Gui
+    import Part
+
+    U.setup_path()
+    import freecad.knut.init_gui  # noqa: F401
+    from freecad.knut import features
+
+    Gui.activateWorkbench("KnutWorkbench")
+    want = [c for c in os.environ.get("KNUT_CASES", "").split(",") if c]
+    CASES = {k: v for k, v in cases().items() if not want or k in want}
+except Exception:
+    log("EXCEPTION")
+    log(traceback.format_exc())
+
+
+def shoot():
+    try:
+        from pivy import coin
+
+        mw = Gui.getMainWindow()
+        mw.resize(1600, 1000)
+        mw.showMaximized()
+        for _ in range(5):
+            Gui.updateGui()
+        for name, case in CASES.items():
+            doc = App.newDocument("Case_" + name)
+            ws = features.make_wall_set(case["points"], doc=doc, **case["kw"])
+            if case.get("after"):
+                case["after"](doc, ws)
+                doc.recompute()
+            walls = features.walls_of(ws)
+            log(name, "walls", len(walls), "warnings", list(ws.Warnings))
+            Gui.updateGui()
+            view = Gui.ActiveDocument.ActiveView
+            view.setCameraType("Orthographic")
+
+            def look(fname, target, eye, height):
+                cam = view.getCameraNode()
+                cam.position.setValue(coin.SbVec3f(*eye))
+                cam.pointAt(coin.SbVec3f(*target), coin.SbVec3f(0, 0, 1))
+                cam.height.setValue(height)
+                for _ in range(3):
+                    Gui.updateGui()
+                view.saveImage(os.path.join(OUT, f"knut_{name}_{fname}.png"), 1600, 1000,
+                               "White")
+                log("saved", f"knut_{name}_{fname}.png")
+
+            for shot in case.get("shots", ["corner", "section"]):
+                if shot == "corner":
+                    cx, cy = case["points"][1]
+                    look("corner", (cx, cy, 700), (cx + 5000, cy - 5000, 3500), 2200)
+                elif shot == "iso":
+                    bb = ws.Shape.BoundBox
+                    c = bb.Center
+                    look("iso", (c.x, c.y, 800), (c.x + 9000, c.y - 9000, 7000),
+                         case.get("iso_height", 4500))
+                elif shot == "section":
+                    # Wall 0 cut at its middle, seen along its axis: the stacked
+                    # profiles with their grooves.
+                    x0, y0 = case["points"][0]
+                    x1, y1 = case["points"][1]
+                    mx = (x0 + x1) / 2
+                    keep = Part.makeBox(4000, 4000, 4000, App.Vector(mx, y0 - 2000, -10))
+                    shapes = [s.common(keep) for s in walls[0].Shape.Solids]
+                    for o in doc.Objects:
+                        if o.ViewObject:
+                            o.ViewObject.Visibility = False
+                    shown = []
+                    for i, s in enumerate(shapes):
+                        p = doc.addObject("Part::Feature", f"Sec{i}")
+                        p.Shape = s
+                        p.ViewObject.ShapeColor = PINK if i % 2 else BLUE
+                        shown.append(p)
+                    doc.recompute()
+                    zc = sum(s.BoundBox.Center.z for s in shapes) / len(shapes)
+                    look("section", (mx, y0, zc), (mx - 5000, y0, zc), 1700)
+                    for p in shown:
+                        doc.removeObject(p.Name)
+                    for o in doc.Objects:
+                        if o.ViewObject and features.is_type(o, features.LogWall):
+                            o.ViewObject.Visibility = True
+                elif callable(shot):
+                    shot(doc, ws, look)
+            App.closeDocument(doc.Name)
+        log("KNUT_GUI_CASES_OK")
+    except Exception:
+        log("EXCEPTION")
+        log(traceback.format_exc())
+    log.f.close()
+    os._exit(0)
+
+
+from PySide import QtCore  # noqa: E402
+
+QtCore.QTimer.singleShot(2000, shoot)
