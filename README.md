@@ -43,6 +43,15 @@ floor plan and cuts the corner notches and lateral grooves automatically.
     axes. `NeckWidthFactor` sets the neck's middle width (see the table
     below).
   * *None* leaves the logs overlapping as in step 1.
+* **Notch gap** (`NotchGap`, default 0 = scribed tight): a vertical gap left
+  in every corner joint. For the Nordic knut and a saddle with `hUp` it is
+  split around the meeting level (Björk leaves about 10 mm there for
+  caulking; set 10 to match his drawings). For a plain saddle it opens the
+  crown of the cup by the gap and runs out on the flanks, so the cup still
+  bears on its scribed edges (ILBA 3.B.3 asks for a compression gap at the
+  top of the notch). Off by default: no source found gives a size that
+  belongs in a design model rather than in the shop, and the contact
+  checks assume tight joints.
 * **Lateral groove** (`LongGroove`): each log is grooved along its underside
   to the shape of the log below, so courses sit exactly `CourseHeight`
   apart. For equal round logs the groove is `D - H` deep and

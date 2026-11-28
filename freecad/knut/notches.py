@@ -207,6 +207,15 @@ class TopHak:
     s0: float
     s1: float
     hexagon: Optional[Hexagon] = None
+    #: Floor used when this removal is taken off a *tool* for the upper log.
+    #: Above ``z_m`` it leaves a gap of ``z_tool - z_m`` (notch gap); None
+    #: means ``z_m`` (full contact). Safe: the tool then keeps less than the
+    #: lower log lost, never more.
+    z_tool: Optional[float] = None
+
+    @property
+    def tool_floor(self) -> float:
+        return self.z_m if self.z_tool is None else self.z_tool
 
 
 @dataclass(frozen=True)
@@ -227,6 +236,11 @@ class Cut:
     s0: float
     s1: float
     corner: Optional[int] = None
+    #: Saddle with hUp = 0 only: crown gap at the top of the cup. The tool
+    #: also takes the lower log's circle lifted by ``gap`` above its top, a
+    #: crescent ``gap`` high at the crown that runs out on the cup flanks,
+    #: so the cup still bears on its scribed edges.
+    gap: float = 0.0
 
 
 Removal = object  # Neck or TopHak
@@ -287,13 +301,19 @@ def neck_hexagon(diameter: float, course_height: float,
 
 def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
                  long_groove: bool = True, notch_top_depth: float = 0.0,
-                 neck_width_factor: float = DEFAULT_NECK_WIDTH_FACTOR) -> NotchPlan:
+                 neck_width_factor: float = DEFAULT_NECK_WIDTH_FACTOR,
+                 notch_gap: float = 0.0) -> NotchPlan:
     """Every cut and own removal for every log of ``layout``, plus warnings.
 
     ``notch_top_depth`` is K3-Cottage's ``hUp`` for the saddle: how much of
     the notch is cut into the top of the lower log (0 = all of it in the
     underside of the upper log). The Nordic knut splits each crossing at
     mid height between the two axes (Bjork 2021).
+
+    ``notch_gap`` leaves a vertical gap in each corner joint instead of full
+    contact (ILBA 3.B.3 compression gap; Bjork's space for caulking): half
+    below and half above the meeting level when the joint has one (Nordic,
+    saddle with hUp), or at the crown of the cup for a plain saddle.
     """
     if notch_type not in NOTCH_TYPES:
         raise ValueError(f"unknown notch type {notch_type!r}")
@@ -364,6 +384,12 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
                 f"{ILBA_MIN_UNCUT_FRACTION * D:.0f} mm"
             )
     hexagon = neck_hexagon(D, H, neck_width_factor) if notch_type == NOTCH_NORDIC else None
+    gap = max(0.0, float(notch_gap))
+    if gap > EPS and notch_type != NOTCH_NONE and gap > 0.5 * saddle_uncut(D, H):
+        plan.warnings.append(
+            f"notch gap {gap:g} mm is more than half the wood left at the corner "
+            f"({saddle_uncut(D, H):.0f} mm); the joint will be loose"
+        )
 
     # Corner notches.
     for c in layout.corners:
@@ -400,14 +426,20 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
                     u0, u1 = span(up, lo, 0.0)
                     f0, f1 = span(lo, up, 0.0)
                     z_m = 0.5 * (lo.z + up.z)
-                    remove(key(lo), TopHak(key(up), c.index, z_m, u0, u1, f0, f1, hexagon))
+                    remove(key(lo), TopHak(key(up), c.index, z_m - gap / 2, u0, u1, f0, f1,
+                                           hexagon, z_m + gap / 2 if gap > EPS else None))
                     add(Cut(NOTCH_NORDIC, key(up), key(lo), s0, s1, c.index))
                     continue
                 if hup > 0:
                     u0, u1 = span(up, lo, _SADDLE_MARGIN * up.diameter)
                     f0, f1 = span(lo, up, 0.0)
-                    remove(key(lo), TopHak(key(up), c.index, lo.top - hup, u0, u1, f0, f1))
-                add(Cut(NOTCH_SADDLE, key(up), key(lo), s0, s1, c.index))
+                    z_m = lo.top - hup
+                    z_lo = max(z_m - gap / 2, up.bottom)
+                    remove(key(lo), TopHak(key(up), c.index, z_lo, u0, u1, f0, f1, None,
+                                           z_m + gap / 2 if gap > EPS else None))
+                    add(Cut(NOTCH_SADDLE, key(up), key(lo), s0, s1, c.index))
+                else:
+                    add(Cut(NOTCH_SADDLE, key(up), key(lo), s0, s1, c.index, gap))
         if conflict:
             plan.warnings.append(
                 f"corner {c.index}: walls {c.wall_in} and {c.wall_out} have logs at the "

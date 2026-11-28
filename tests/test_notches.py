@@ -294,3 +294,31 @@ def test_nordic_plan():
     lay2 = compute_layout(rectangle(4000, 3000), LogParams(course_height=220, log_count=2))
     w2 = N.plan_notches(lay2, N.NOTCH_NORDIC).warnings
     assert not any("KNL-002" in w for w in w2) and any("3/8 D" in w for w in w2)
+
+
+def test_notch_gap_planning():
+    lay = compute_layout(rectangle(4000, 3000), LogParams(log_count=2))
+    by_key = {N.key(lg): lg for lg in lay.logs}
+    # Nordic: lower loses down to z_m - g/2, the tool keeps up to z_m + g/2
+    plan = N.plan_notches(lay, N.NOTCH_NORDIC, notch_gap=10)
+    for lk, rs in plan.removals.items():
+        for r in rs:
+            if isinstance(r, N.TopHak):
+                zm = (by_key[lk].z + by_key[r.upper].z) / 2
+                assert r.z_m == pytest.approx(zm - 5) and r.tool_floor == pytest.approx(zm + 5)
+    # Plain saddle: the gap rides on the cut (crown gap), no removals
+    plan = N.plan_notches(lay, notch_gap=8)
+    assert plan.removals == {}
+    assert {c.gap for c in plan.all_cuts if c.kind == "saddle"} == {8.0}
+    assert {c.gap for c in plan.all_cuts if c.kind == "groove"} == {0.0}
+    # Saddle with hUp: split around the hUp floor
+    plan = N.plan_notches(lay, notch_top_depth=40, notch_gap=10)
+    for lk, rs in plan.removals.items():
+        for r in rs:
+            assert r.z_m == pytest.approx(by_key[lk].top - 45)
+            assert r.tool_floor == pytest.approx(by_key[lk].top - 35)
+    assert all(c.gap == 0 for c in plan.all_cuts)
+    # Default: no gap anywhere
+    plan = N.plan_notches(lay, N.NOTCH_NORDIC)
+    assert all(r.z_tool is None for r in plan.all_removals if isinstance(r, N.TopHak))
+    assert any("loose" in w for w in N.plan_notches(lay, notch_gap=100).warnings)

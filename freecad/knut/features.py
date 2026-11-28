@@ -133,6 +133,10 @@ class LogWallSet:
         _add(obj, P + "Float", "NeckWidthFactor", "Corners",
              "Nordic knut: neck width at mid height as a fraction of the diameter "
              "(Bjork 2021: 140 mm for a 220 mm log)", notches.DEFAULT_NECK_WIDTH_FACTOR)
+        _add(obj, P + "Length", "NotchGap", "Corners",
+             "Vertical gap left in each corner joint instead of full contact "
+             "(ILBA 3.B.3 compression gap; Bjork's caulking space is about 10 mm). "
+             "0 = scribed tight", 0.0)
         _add(obj, P + "Bool", "LongGroove", "Corners",
              "Lateral groove along each log's underside, scribed to the log below", True)
         _add(obj, P + "Integer", "ActualLogCount", "Result", "Logs per wall", readonly=True)
@@ -216,7 +220,8 @@ def notch_plan_for(obj, lay=None):
     lay = lay or layout_for(obj)
     return notches.plan_notches(lay, notch_code(obj), long_groove=bool(obj.LongGroove),
                                 notch_top_depth=obj.NotchTopDepth.Value,
-                                neck_width_factor=float(obj.NeckWidthFactor))
+                                neck_width_factor=float(obj.NeckWidthFactor),
+                                notch_gap=obj.NotchGap.Value)
 
 
 # --------------------------------------------------------------------------

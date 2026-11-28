@@ -99,32 +99,39 @@ def neck_solid(log: Log, neck: Neck):
     return _section_prism(log, [outer, hole], neck.s0, neck.s1)
 
 
-def tophak_solid(lower: Log, hak: TopHak, logs_by_key):
-    """The lower log's share of a joint: the crossing upper log's section
-    (hexagonal neck or round) above ``z_m``, along the upper log's axis."""
-    up = logs_by_key[hak.upper]
-    zr = hak.z_m - up.z  # floor, relative to the upper axis
-    if hak.hexagon is not None:
-        pts = hak.hexagon.clipped_above(zr)
-        return _section_prism(up, [pts], hak.u0, hak.u1)
-    # Round: circular segment of the upper log above the chord at zr.
-    R = up.diameter / 2.0
+def _round_segment_prism(log: Log, lift: float, zr: float, s0: float, s1: float):
+    """Prism along ``log``'s axis of the circular segment of its section
+    (centre lifted by ``lift``) above the chord ``zr`` above that centre."""
+    R = log.diameter / 2.0
     zr = max(min(zr, R - 1e-6), -R + 1e-6)
     a = (R * R - zr * zr) ** 0.5
-    start, d, n = _frame(up)
+    start, d, n = _frame(log)
     zv = App.Vector(0, 0, 1)
-    o = App.Vector(*up.start) + d * hak.u0
+    o = App.Vector(*log.start) + d * s0 + zv * lift
     p_r, p_l, p_t = o + n * a + zv * zr, o - n * a + zv * zr, o + zv * R
     arc = Part.Arc(p_r, p_t, p_l).toShape()
     chord = Part.LineSegment(p_l, p_r).toShape()
     face = Part.Face(Part.Wire([arc, chord]))
-    return face.extrude(d * (hak.u1 - hak.u0))
+    return face.extrude(d * (s1 - s0))
 
 
-def removal_solid(log: Log, r, logs_by_key):
+def tophak_solid(lower: Log, hak: TopHak, logs_by_key, as_tool=False):
+    """The lower log's share of a joint: the crossing upper log's section
+    (hexagonal neck or round) above its floor, along the upper log's axis.
+    ``as_tool`` uses the (higher) tool floor, which leaves the notch gap."""
+    up = logs_by_key[hak.upper]
+    floor = hak.tool_floor if as_tool else hak.z_m
+    zr = floor - up.z  # floor, relative to the upper axis
+    if hak.hexagon is not None:
+        pts = hak.hexagon.clipped_above(zr)
+        return _section_prism(up, [pts], hak.u0, hak.u1)
+    return _round_segment_prism(up, 0.0, zr, hak.u0, hak.u1)
+
+
+def removal_solid(log: Log, r, logs_by_key, as_tool=False):
     if isinstance(r, Neck):
         return neck_solid(log, r)
-    return tophak_solid(log, r, logs_by_key)
+    return tophak_solid(log, r, logs_by_key, as_tool)
 
 
 def cut_tool(lower: Log, cut: Cut, removals=(), logs_by_key=None):
@@ -142,7 +149,13 @@ def cut_tool(lower: Log, cut: Cut, removals=(), logs_by_key=None):
     p0 = start + d * cut.s0
     tool = Part.makeCylinder(lower.diameter / 2.0, cut.s1 - cut.s0, p0, d)
     if removals:
-        tool = tool.cut([removal_solid(lower, r, logs_by_key) for r in removals])
+        tool = tool.cut([removal_solid(lower, r, logs_by_key, as_tool=True)
+                         for r in removals])
+    if cut.gap > 0:
+        # Crown gap: the lower circle lifted by ``gap``, above the lower top.
+        R = lower.diameter / 2.0
+        cap = _round_segment_prism(lower, cut.gap, R - cut.gap, cut.s0, cut.s1)
+        tool = tool.fuse(cap)
     return tool
 
 
@@ -178,8 +191,8 @@ def _removal_sig(r, z, logs_by_key):
         return ("neck", _r(r.s0), _r(r.s1), _hex_sig(r.hexagon))
     up = logs_by_key[r.upper]
     return ("tophak", _r(up.start[0]), _r(up.start[1]), _r(up.end[0]), _r(up.end[1]),
-            _r(up.z - z), _r(up.diameter), _r(r.z_m - z), _r(r.u0), _r(r.u1),
-            _r(r.s0), _r(r.s1), _hex_sig(r.hexagon))
+            _r(up.z - z), _r(up.diameter), _r(r.z_m - z), _r(r.tool_floor - z),
+            _r(r.u0), _r(r.u1), _r(r.s0), _r(r.s1), _hex_sig(r.hexagon))
 
 
 def signature(log: Log, plan, logs_by_key):
@@ -204,7 +217,7 @@ def signature(log: Log, plan, logs_by_key):
         tools.append((
             c.kind,
             _r(lo.start[0]), _r(lo.start[1]), _r(lo.end[0]), _r(lo.end[1]),
-            _r(lo.z - z), _r(lo.diameter), _r(c.s0), _r(c.s1),
+            _r(lo.z - z), _r(lo.diameter), _r(c.s0), _r(c.s1), _r(c.gap),
             tuple(sorted((_removal_sig(r, z, logs_by_key) for r in plan.tool_removals(c)),
                          key=repr)),
         ))

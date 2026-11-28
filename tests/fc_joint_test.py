@@ -161,6 +161,42 @@ try:
     full_check("Nordic 60/120", ws)
     App.closeDocument(doc.Name)
 
+    # --- Notch gap ------------------------------------------------------------
+    def gap_check(name, ws):
+        walls = features.walls_of(ws)
+        check(validity(walls), f"{name}: all logs valid single solids")
+        total, worst, tested = interference(walls)
+        log(f"{name}: interference {total:.4f} mm3 over {tested} pairs")
+        check(total < TOL_VOLUME, f"{name}: zero interference")
+        log(f"{name}: warnings {list(ws.Warnings)}")
+        return solids(walls)
+
+    G = 10.0
+    doc = App.newDocument("KnutGap")
+    ws = features.make_wall_set(rectangle(4000, 3000), doc=doc, LogCount=4,
+                                NotchType="Nordic knut (rundknut)", NotchGap=G)
+    by = gap_check("Nordic gap 10", ws)
+    z = D / 2 + H
+    zm = z + H / 4
+    a, b = by[(0, 1)], by[(1, 2)]
+    check(not inside(a, (4000, 0, zm - G / 2 + 2)) and not inside(b, (4000, 0, zm + G / 2 - 2)),
+          "Nordic gap: open space at the meeting level")
+    check(inside(a, (4000, 0, zm - G / 2 - 2)) and inside(b, (4000, 0, zm + G / 2 + 2)),
+          "Nordic gap: wood just outside it, gap is 10 mm")
+    ws.NotchType = "Saddle (round notch)"
+    doc.recompute()
+    by = gap_check("saddle crown gap 10", ws)
+    lo_top = D / 2 + H / 2 + D / 2  # wall 1 log 1 top, under wall 0 log 1
+    up = by[(0, 1)]
+    check(not inside(up, (4000, 0, lo_top + G - 2)), "saddle gap: cup crown open by 10 mm")
+    check(inside(up, (4000, 0, lo_top + G + 2)), "saddle gap: wood above the crown gap")
+    g = by[(0, 1)].distToShape(by[(1, 1)])[0]
+    check(g < 1e-6, f"saddle gap: cup still bears on its flanks (distance {g:.2e})")
+    ws.NotchTopDepth = 40
+    doc.recompute()
+    gap_check("saddle hUp 40 gap 10", ws)
+    App.closeDocument(doc.Name)
+
     log("KNUT_JOINT_OK")
 except Exception:
     log("EXCEPTION")
