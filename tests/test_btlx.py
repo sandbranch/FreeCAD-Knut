@@ -195,3 +195,10 @@ def test_xml_validates():
         "</Orientation>", "</Xorientation>", 1)
     ok2, _ = validate(bad)
     assert ok2 is False
+
+
+def test_chamfered_purlin_notes():
+    lt, plan, parts = build(gable_walls=(1, 3), purlin_joint="chamfer")
+    notes = "; ".join(s for pe in parts for s in pe.skipped)
+    assert "chamfered purlin neck (hexagonal)" in notes
+    assert "notch for a chamfered purlin neck (not mapped)" in notes

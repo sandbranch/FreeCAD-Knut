@@ -485,7 +485,8 @@ def _neck_laps(part, log, neck, label, procs, skipped):
     """A rectangular neck (B x H2 over its span): four laps round it."""
     hx = neck.hexagon
     if abs(hx.top_w - hx.mid_w) > TOL:
-        skipped.append("Nordic knut neck (hexagonal)")
+        skipped.append("chamfered purlin neck (hexagonal)" if log.wall < 0 else
+                       "Nordic knut neck (hexagonal)")
         return
     B, h = hx.mid_w / 2.0, hx.half_h
     big = 2.0 * log.section.bound + 10.0
@@ -567,9 +568,11 @@ def log_processings(layout, plan, log, part, by_key):
             continue
         if c.kind == "purlin":
             necks = [r for r in trs if isinstance(r, Neck)]
-            if len(necks) != 1 or len(trs) != 1 or \
-                    abs(necks[0].hexagon.top_w - necks[0].hexagon.mid_w) > TOL:
+            if len(necks) != 1 or len(trs) != 1:
                 skipped.append("purlin scribed round (not mapped)")
+                continue
+            if abs(necks[0].hexagon.top_w - necks[0].hexagon.mid_w) > TOL:
+                skipped.append("notch for a chamfered purlin neck (not mapped)")
                 continue
             nk = necks[0]
             B, h = nk.hexagon.mid_w / 2.0, nk.hexagon.half_h
