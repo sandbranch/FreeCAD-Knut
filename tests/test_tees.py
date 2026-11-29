@@ -82,3 +82,12 @@ def test_blind_dovetail_tee():
         else:  # host over interior: flat
             assert h.ta == 0 and h.tb == 0 and h.a1 == 0.0
     assert {h.tb > 0 for h in hs} == {True, False}
+
+
+def test_tee_close_to_a_corner_warns():
+    lt = lay([((300, 0), (300, 4000))])
+    assert any("from a corner or another junction" in w for w in lt.warnings)
+    lt = lay([((3000, 0), (3000, 4000))])
+    assert not any("from a corner" in w for w in lt.warnings)
+    lt = lay([((3000, 0), (3000, 4000)), ((3200, 0), (3200, 4000))])
+    assert any("another junction" in w for w in lt.warnings)

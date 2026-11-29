@@ -751,6 +751,21 @@ def _add_interior_walls(walls, corners, warnings, extra_walls, params, n_logs, s
             corners.append(c)
             corner_ids[at_end] = c.index
             w.junctions.append(t)
+            # A junction too close to a corner (or another junction) of the
+            # host: the two crossing footprints overlap and the notches clash.
+            sin_a = max(abs(math.sin(math.radians(ang))), 1e-6)
+            need = section.half_width * (1.0 + 1.0 / sin_a) + 2 * section.half_width
+            ends = [e for e, cid in ((0.0, w.logs[0].start_corner if w.logs else None),
+                                     (w.axis_length, w.logs[0].end_corner if w.logs else None))
+                    if cid is not None]
+            close = [e for e in ends if abs(t - e) < need - EPS]
+            close += [e for e in w.junctions[:-1] if abs(t - e) < need - EPS]
+            if close:
+                warnings.append(
+                    f"interior wall {j}: its junction with wall {w.index} is "
+                    f"{min(abs(t - e) for e in close):.0f} mm from a corner or another "
+                    f"junction on that wall's axis, less than {need:.0f} mm; their notches "
+                    "overlap (move it away, at least about two log widths)")
             if abs(math.sin(math.radians(ang))) < 1e-3:
                 warnings.append(f"interior wall {j}: runs along wall {w.index}; no junction")
             if params.tee_joint == TEE_BLIND:
