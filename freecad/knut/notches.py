@@ -85,6 +85,9 @@ DOVETAILS = (NOTCH_DOVETAIL, NOTCH_HALF_DOVETAIL)
 #: Know the Dovetail Notch"): "approximately 15 degrees"; Gott (Mother Earth
 #: News) uses 1:3 (18.4 degrees) for half dovetails; Underhill 1:6 (9.5).
 DEFAULT_DOVETAIL_SLOPE = 15.0
+#: Dovetails are built for corners whose turn has |sin| at least this
+#: (30 to 150 degrees); sharper corners fall back to the by-shape rule.
+MIN_DOVETAIL_SIN = 0.5
 
 #: Which notch types each profile supports. The saddle rule (cut the upper
 #: log by the shaped lower one) is K3-Cottage's "notch by shape", valid "for
@@ -381,6 +384,15 @@ class Opening:
     slot_width: float = 0.0
     slot_depth: float = 0.0
     name: str = ""
+    #: Settling space above the frame (ILBA 5.A): the logs are sawn to
+    #: ``height + settling``; ``height`` is the frame (buck) height.
+    settling: float = 0.0
+    #: Buck / T-beitski flange thickness at each jamb (0: no buck solids).
+    buck: float = 0.0
+
+    @property
+    def cut_height(self) -> float:
+        return self.height + max(0.0, self.settling)
 
 
 @dataclass(frozen=True)
@@ -667,21 +679,34 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
                     s0, s1 = span(lg, other, 0.0)
                     remove(key(lg), Neck(c.index, s0, s1, hexagon))
         dove = notch_type in DOVETAILS
+        tee_dove = False
         if dove and c.kind == "tee":
+            if params.tee_joint == TEE_BLIND:
+                # Dovetailed blind notch (ILBA 3.C commentary: the first
+                # recommended way to make a blind notch resist separation).
+                tee_dove = True
+            else:
+                plan.warnings.append(
+                    f"junction {c.index}: a dovetail cannot pass through the other wall; "
+                    "the interior wall is joined by shape instead (TeeJoint Blind gives a "
+                    "dovetailed blind notch)")
+                dove = False
+        sin_c = abs(math.sin(math.radians(c.angle_deg)))
+        if dove and sin_c < MIN_DOVETAIL_SIN - EPS:
             plan.warnings.append(
-                f"junction {c.index}: dovetails are built for corners only; the interior "
-                "wall is joined by shape instead")
-            dove = False
-        if dove and abs(abs(c.angle_deg) - 90.0) > 1e-3:
-            plan.warnings.append(
-                f"corner {c.index}: dovetails are built for right angles only "
-                f"(this corner turns {c.angle_deg:.1f} degrees); cut by shape instead"
+                f"corner {c.index}: dovetails are built for corners between 30 and 150 "
+                f"degrees (this one turns {c.angle_deg:.1f}); cut by shape instead"
             )
             dove = False
+        tee_dove = tee_dove and dove
+        if dove and not tee_dove and sin_c < 1 - 1e-9:
+            plan.warnings.append(
+                f"corner {c.index}: skewed dovetail ({abs(c.angle_deg):.1f} degrees); log "
+                "ends are square, so one end corner stands proud of the crossing wall face")
         if dove and wa.logs and wb.logs:
             # Steepest drop of the plane across the footprint must stay inside
             # the H/2 overlap band (H/4 either side of the meeting level).
-            w = max(wa.logs[0].half_width, wb.logs[0].half_width)
+            w = max(wa.logs[0].half_width, wb.logs[0].half_width) / max(sin_c, 1e-6)
             drop = dove_t * w * (2 if notch_type == NOTCH_DOVETAIL else 1)
             band = (min(wa.logs[0].section.height, wb.logs[0].section.height) - H / 2) / 2
             if drop > band + EPS:
@@ -699,6 +724,38 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
                 if not _overlap(lo, up):
                     continue
                 s0, s1 = span(lo, up, _SADDLE_MARGIN * lo.section.bound * 2)
+                if tee_dove:
+                    # Half dovetail on the interior log's end, which stops at the
+                    # host axis. Interior over host: the meeting plane falls
+                    # towards the interior log's end (its tail widens towards
+                    # the end, as the half dovetail's underside); host over
+                    # interior: flat. The host's footprint is exactly the
+                    # interior log's width, so it keeps no hidden pocket.
+                    interior_up = up.wall == c.wall_in
+                    host, inner = (lo, up) if interior_up else (up, lo)
+                    e_in = _outward(inner, c)
+                    hx, hy = host.end[0] - host.start[0], host.end[1] - host.start[1]
+                    hl = math.hypot(hx, hy)
+                    e_h = (hx / hl, hy / hl)
+                    w_h, w_i = host.half_width, inner.half_width
+                    m = 0.25 * max(w_h, w_i)
+                    z_m = 0.5 * (lo.z + up.z)
+                    sc = _axis_param(lo, c.point)
+                    if interior_up:
+                        e_lo, e_up, ta, tb = e_h, e_in, 0.0, dove_t
+                        a0, a1, b0, b1 = -w_i, w_i, -w_h - m, 0.0
+                        f0, f1 = sc - w_i, sc + w_i
+                    else:
+                        e_lo, e_up, ta, tb = e_in, e_h, 0.0, 0.0
+                        a0, a1, b0, b1 = -w_h - m, 0.0, -w_i - m, w_i + m
+                        dx, dy = lo.end[0] - lo.start[0], lo.end[1] - lo.start[1]
+                        sgn = 1.0 if e_lo[0] * dx + e_lo[1] * dy > 0 else -1.0
+                        f0, f1 = sorted((sc + sgn * a0, sc + sgn * a1))
+                    remove(key(lo), PlaneHak(key(up), c.index, c.point, e_lo, e_up,
+                                             z_m - gap / 2, ta, tb, a0, a1, b0, b1,
+                                             max(0.0, f0), min(lo.length, f1), gap))
+                    add(Cut(notch_type, key(up), key(lo), s0, s1, c.index))
+                    continue
                 if dove:
                     e_lo = _outward(lo, c)
                     e_up = _outward(up, c)
@@ -707,8 +764,13 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
                     full = notch_type == NOTCH_DOVETAIL
                     # Footprint: along the lower log from the upper log's inner
                     # face to past its (flush) end; across, the lower log's width.
-                    a0, a1 = -w_up, w_up + m
-                    b0, b1 = -w_lo - m, w_lo + m
+                    # On a skewed corner the bands are w / sin(angle) wide in
+                    # these oblique coordinates; the footprint then stops at the
+                    # upper log's outer face (no margin), so the lower log's
+                    # proud end corner keeps its full section.
+                    a0 = -w_up / sin_c
+                    a1 = w_up / sin_c + (m if sin_c > 1 - 1e-9 else 0.0)
+                    b0, b1 = -w_lo / sin_c - m, w_lo / sin_c + m
                     sc = _axis_param(lo, c.point)
                     sgn = 1.0 if e_lo[0] * (lo.end[0] - lo.start[0]) + \
                         e_lo[1] * (lo.end[1] - lo.start[1]) > 0 else -1.0
@@ -726,7 +788,7 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
                     z_m = 0.5 * (lo.z + up.z)
                     remove(key(lo), TopHak(key(up), c.index, z_m - gap / 2, u0, u1, f0, f1,
                                            hexagon, z_m + gap / 2 if gap > EPS else None))
-                    if d_inhak > 0 and c.kind == "corner":
+                    if d_inhak > 0:
                         # Inhak band across the lower log, on its inner side, as a
                         # range along the upper log's axis (b outward from the corner).
                         e_up = _outward(up, c)
@@ -829,6 +891,46 @@ def _plan_roof_cuts(layout: Layout, plan: NotchPlan) -> None:
                             min(L, t + reach)))
 
 
+def opening_bucks(layout: Layout, op: Opening):
+    """Buck (T-beitski) solids for an opening, as (plan polygon, z0, z1).
+
+    One per jamb: a flange ``op.buck`` thick lining the jamb face across the
+    wall's plan width, plus a comb in the jamb slot when the opening has one
+    (KNL-002 7.3: T-beitski comb at least 1/4 of the wall thickness and
+    45 x 45 mm; Gott: 2 by 4 splines in 1 1/2 x 4 in slots). They run from
+    the sill to the frame height, so the settling space above stays open
+    (KNL-002 7.3: "Beitski må monteres med tilstrekkelig synkemonn"). Both
+    lie inside wood the logs gave up, so they cannot overlap any log.
+    """
+    if op.buck <= 0 or not 0 <= op.wall < len(layout.walls):
+        return []
+    wall = layout.walls[op.wall]
+    if not wall.logs:
+        return []
+    ux, uy = wall.direction
+    nx, ny = -uy, ux
+    W = wall.logs[0].half_width
+    hw = op.slot_width / 2.0 if op.slot_width > 0 and op.slot_depth > 0 else 0.0
+    dep = op.slot_depth if hw > 0 else 0.0
+    z0 = layout.params.base + op.sill
+    z1 = z0 + op.height
+    out = []
+    for a, sgn in ((op.offset, 1.0), (op.offset + op.width, -1.0)):
+        # (s, u) outline: flange from the jamb face into the opening, comb
+        # from the jamb face into the log ends.
+        f = a + sgn * op.buck
+        pts = [(a, -W), (f, -W), (f, W), (a, W)]
+        if hw > 0:
+            c = a - sgn * dep
+            pts = [(a, -W), (f, -W), (f, W), (a, W), (a, hw), (c, hw), (c, -hw), (a, -hw)]
+        if sgn < 0:
+            pts = list(reversed(pts))
+        poly = [(wall.start[0] + s_ * ux + u * nx, wall.start[1] + s_ * uy + u * ny)
+                for s_, u in pts]
+        out.append((poly, z0, z1))
+    return out
+
+
 def _plan_opening(layout: Layout, plan: NotchPlan, op: Opening) -> None:
     label = op.name or f"opening in wall {op.wall}"
     if not 0 <= op.wall < len(layout.walls):
@@ -840,7 +942,16 @@ def _plan_opening(layout: Layout, plan: NotchPlan, op: Opening) -> None:
     wall = layout.walls[op.wall]
     base = layout.params.base
     a0, a1 = op.offset, op.offset + op.width
-    z0, z1 = base + op.sill, base + op.sill + op.height
+    z0, z1 = base + op.sill, base + op.sill + op.cut_height
+    rate = layout.params.settling_allowance
+    need = rate / 100.0 * op.height
+    if rate > 0 and op.settling < need - 0.5:
+        plan.warnings.append(
+            f"{label}: settling space {op.settling:.0f} mm is below {rate:g} % of the "
+            f"{op.height:.0f} mm frame height ({need:.0f} mm; ILBA 5.A: 6 % for green logs, "
+            "Fokus på tre 44 / KNL-002: 2.5 to 3 % for logs dried to about 20 %)")
+    if op.buck > 0 and 2 * op.buck >= op.width - EPS:
+        plan.warnings.append(f"{label}: bucks {op.buck:g} mm each leave no clear opening")
     if a0 < 0 or a1 > wall.axis_length:
         plan.warnings.append(
             f"{label}: runs past the wall axis (0 to {wall.axis_length:.0f} mm)")

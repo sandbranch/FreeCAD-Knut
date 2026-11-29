@@ -69,3 +69,38 @@ def test_sliver_warning_exact():
     assert any("keep only 20 mm above" in w for w in plan.warnings)
     b = [r for r in plan.removals[(0, 3)] if isinstance(r, N.BoxCut)][0]
     assert b.v1 > lg.top - lg.z  # cut through (K3 minimum residue)
+
+
+def test_settling_space_raises_the_cut_and_warns_when_short():
+    from freecad.knut.layout import LogParams, compute_layout, rectangle
+    lt = compute_layout(rectangle(6000, 4000), LogParams(log_count=12))
+    op = N.Opening(wall=0, offset=2000, width=900, sill=0, height=2000)
+    plan = N.plan_notches(lt, openings=[op])
+    assert any("settling space 0 mm is below 3 %" in w for w in plan.warnings)
+    op2 = N.Opening(wall=0, offset=2000, width=900, sill=0, height=2000, settling=60)
+    plan2 = N.plan_notches(lt, openings=[op2])
+    assert not any("settling" in w for w in plan2.warnings)
+    tops = [r.v1 + lt.walls[0].logs[k[1]].z for k, rs in plan2.removals.items()
+            for r in rs if isinstance(r, N.BoxCut) and r.what == "opening"]
+    assert max(tops) >= 2060 - 1e-6  # (the sliver rule may cut a thin log through)
+    lt.params.settling_allowance = 0.0
+    assert not any("settling" in w for w in N.plan_notches(lt, openings=[op]).warnings)
+
+
+def test_bucks_fill_the_slot_and_line_the_jambs():
+    from freecad.knut.layout import LogParams, compute_layout, rectangle
+    lt = compute_layout(rectangle(6000, 4000), LogParams(log_count=12))
+    op = N.Opening(wall=0, offset=2000, width=900, sill=0, height=2000, slot_width=50,
+                   slot_depth=100, settling=60, buck=45)
+    bucks = N.opening_bucks(lt, op)
+    assert len(bucks) == 2
+    poly, z0, z1 = bucks[0]
+    xs = sorted({round(x, 6) for x, y in poly})
+    ys = sorted({round(y, 6) for x, y in poly})
+    assert xs == [1900, 2000, 2045]  # comb into the log ends, flange into the opening
+    assert ys == [-125, -25, 25, 125]
+    assert (z0, z1) == (0.0, 2000.0)  # settling space above stays open
+    poly2 = bucks[1][0]
+    assert sorted({round(x, 6) for x, y in poly2}) == [2855, 2900, 3000]
+    assert N.opening_bucks(lt, N.Opening(wall=0, offset=2000, width=900, sill=0,
+                                         height=2000)) == []

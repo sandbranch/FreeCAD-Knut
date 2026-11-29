@@ -152,7 +152,51 @@ try:
                                 Profile="Square / hewn", NotchType="Dovetail (full)",
                                 interior=[((2500, 0), (2500, 4000))])
     U.full_check(log, "square dovetail house, interior wall by shape", ws)
-    check(any("corners only" in w for w in ws.Warnings), "dovetail tee falls back with a warning")
+    check(any("cannot pass through" in w for w in ws.Warnings), "dovetail through tee falls back with a warning")
+    App.closeDocument(doc.Name)
+
+    # --- Opening in an interior wall, with bucks and settling space ----------
+    doc = App.newDocument("InteriorDoor")
+    ws = features.make_wall_set(rectangle(6000, 4000), doc=doc, LogCount=12,
+                                interior=[((3000, 0), (3000, 4000))])
+    d = features.make_opening(ws, wall=4, offset=1500, width=1000, sill=0, height=2000,
+                              kind="Door", slot_width=50, slot_depth=100, auto_settling=True,
+                              buck=45)
+    pieces, plan, lay = U.house_check(log, "interior wall door with bucks", ws)
+    check(not any("settling" in w for w in ws.Warnings), "auto settling: no settling warning")
+    bucks = features.bucks_of(ws)
+    check(bucks is not None and len(bucks.Shape.Solids) == 2 and
+          all(s.isValid() for s in bucks.Shape.Solids), "two valid buck solids")
+    logs = [s for v in pieces.values() for s in v]
+    clash = sum(b.common(s).Volume for b in bucks.Shape.Solids for s in logs
+                if b.BoundBox.intersect(s.BoundBox))
+    log(f"bucks vs logs common volume {clash:.4f} mm3")
+    check(clash < U.TOL_VOLUME, "bucks do not overlap any log")
+    gap = max(min(b.distToShape(s)[0] for s in logs if b.BoundBox.intersect(s.BoundBox))
+              for b in bucks.Shape.Solids)
+    check(gap < 1e-6, "each buck touches the logs (comb in the slot)")
+
+    def wood(p):
+        return any(U.inside(s, p) for s in logs)
+
+    def buck(p):
+        return any(U.inside(s, p) for s in bucks.Shape.Solids)
+
+    check(buck((3000, 1500 - 50, 1000)) and buck((3000, 1500 + 20, 1000)),
+          "buck comb in the slot and flange inside the opening")
+    check(not buck((3000, 1500 + 60, 1000)) and not wood((3000, 2000, 1000)),
+          "clear opening beyond the flange")
+    check(not wood((3000, 2000, 2050)) and not buck((3000, 1500 + 20, 2030)),
+          "settling space (3 % = 60 mm) open above the frame")
+    check(wood((3000, 2000, 2060 + 120)) or wood((3000, 2000, 2300)), "header above")
+    d.AutoSettling = False
+    d.SettlingSpace = 0
+    doc.recompute()
+    check(any("settling space 0 mm" in w for w in ws.Warnings), "no settling space: warned")
+    d.BuckThickness = 0
+    features.sync_bucks(ws)
+    doc.recompute()
+    check(features.bucks_of(ws) is None, "bucks off: object removed by sync")
     App.closeDocument(doc.Name)
 
     log("KNUT_FEATURE_OK")

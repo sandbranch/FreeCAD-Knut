@@ -326,6 +326,9 @@ class LogParams:
     purlin_count: int = 1
     purlin_diameter: float = 250.0
     ridge_purlin: bool = True
+    #: Settling allowance (percent of an opening's frame height) below
+    #: which an opening's settling space is reported; 0 = no check.
+    settling_allowance: float = 3.0
 
     @property
     def profile(self) -> Profile:

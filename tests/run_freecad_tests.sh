@@ -40,6 +40,11 @@ timeout 900 $CAP flatpak run --command=FreeCADCmd org.freecad.FreeCAD \
 cat tests/out/fc_roof_test.txt
 grep -q KNUT_ROOF_OK tests/out/fc_roof_test.txt || status=1
 
+timeout 900 $CAP flatpak run --command=FreeCADCmd org.freecad.FreeCAD \
+    tests/fc_step4_test.py >/dev/null 2>&1
+cat tests/out/fc_step4_test.txt
+grep -q KNUT_STEP4_OK tests/out/fc_step4_test.txt || status=1
+
 timeout 300 xvfb-run -a -s "-screen 0 1920x1200x24" $CAP flatpak run \
     --socket=x11 --env=QT_QPA_PLATFORM=xcb org.freecad.FreeCAD tests/fc_gui_screenshot.py >/dev/null 2>&1
 cat tests/out/fc_gui_screenshot.txt

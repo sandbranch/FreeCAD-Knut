@@ -205,6 +205,11 @@ class LogWallSet:
         _add(obj, P + "Length", "PurlinDiameter", "Roof", "Purlin diameter",
              roof.DEFAULT_PURLIN_DIAMETER)
         _add(obj, P + "Bool", "RidgePurlin", "Roof", "Ridge purlin (mönsås) at the apex", True)
+        _add(obj, P + "Float", "SettlingAllowance", "Openings",
+             "Settling allowance in percent of an opening's frame height: openings whose "
+             "settling space is smaller are reported, and AutoSettling uses it. 3 = logs "
+             "dried to about 20 % (Fokus på tre 44: 2.5 to 3 cm per metre; KNL-002: 3 %); "
+             "6 = green logs (ILBA 5.A); 0 = no check", 3.0)
         _add(obj, P + "LinkList", "Openings", "Openings",
              "Door/window openings (Knut opening objects); they cut the walls")
         _add(obj, P + "Integer", "ActualLogCount", "Result", "Logs per wall", readonly=True)
@@ -288,6 +293,7 @@ def params_for(obj):
         tee_joint=TEE_LABELS.get(getattr(obj, "TeeJoint", "Through"), TEE_THROUGH),
         flush_corners=notches.flush_corners(
             notch_code(obj), PROFILE_LABELS.get(obj.Profile, PROFILE_ROUND)),
+        settling_allowance=float(getattr(obj, "SettlingAllowance", 3.0)),
         gable_walls=tuple(getattr(obj, "GableWalls", []) or ()),
         roof_pitch=obj.RoofPitch.Value,
         gable_overhang=obj.GableOverhang.Value,
@@ -316,12 +322,23 @@ def openings_for(obj):
     out = []
     for o in getattr(obj, "Openings", []) or []:
         if is_type(o, LogOpening):
-            out.append(notches.Opening(
-                wall=o.WallIndex, offset=o.Offset.Value, width=o.Width.Value,
-                sill=o.SillHeight.Value, height=o.Height.Value,
-                slot_width=o.SlotWidth.Value, slot_depth=o.SlotDepth.Value,
-                name=o.Label))
+            out.append(opening_data(obj, o))
     return out
+
+
+def opening_data(wall_set, o):
+    """``notches.Opening`` for a LogOpening object of ``wall_set``."""
+    h = o.Height.Value
+    if getattr(o, "AutoSettling", False):
+        settle = float(getattr(wall_set, "SettlingAllowance", 3.0)) / 100.0 * h
+    else:
+        settle = o.SettlingSpace.Value if hasattr(o, "SettlingSpace") else 0.0
+    return notches.Opening(
+        wall=o.WallIndex, offset=o.Offset.Value, width=o.Width.Value,
+        sill=o.SillHeight.Value, height=h,
+        slot_width=o.SlotWidth.Value, slot_depth=o.SlotDepth.Value,
+        name=o.Label, settling=settle,
+        buck=o.BuckThickness.Value if hasattr(o, "BuckThickness") else 0.0)
 
 
 def notch_plan_for(obj, lay=None):
@@ -491,8 +508,17 @@ class LogOpening:
         _add(obj, P + "Length", "SillHeight", "Opening",
              "Bottom of the opening above the base plane (0 for a door)", 800.0)
         _add(obj, P + "Length", "Height", "Opening",
-             "Opening height, including any settling space above the frame "
-             "(ILBA 5.A requires settling space; it is not added automatically)", 1200.0)
+             "Frame height: the bucks run this high; the logs are sawn to Height + "
+             "SettlingSpace", 1200.0)
+        _add(obj, P + "Length", "SettlingSpace", "Opening",
+             "Space left above the frame for the logs to settle into (ILBA 5.A). Used "
+             "when AutoSettling is off", 0.0)
+        _add(obj, P + "Bool", "AutoSettling", "Opening",
+             "Settling space = the wall set's SettlingAllowance (percent) of Height", False)
+        _add(obj, P + "Length", "BuckThickness", "Jamb",
+             "Buck / T-beitski at each jamb as a separate solid: flange thickness lining "
+             "the jamb, plus a comb filling the jamb slot; 0 = none. KNL-002: comb at least "
+             "1/4 of the wall thickness and 45 x 45 mm", 0.0)
         _add(obj, P + "Length", "SlotWidth", "Jamb",
              "Width of the vertical slot (keyway) cut into each log end at both jambs "
              "for a spline or jamb post; 0 = none. Gott: 1 1/2 in (38 mm)", 0.0)
@@ -517,7 +543,8 @@ class LogOpening:
 
 
 def make_opening(wall_set, wall=0, offset=1000.0, width=900.0, sill=800.0, height=1200.0,
-                 kind="Window", slot_width=0.0, slot_depth=0.0, recompute=True):
+                 kind="Window", slot_width=0.0, slot_depth=0.0, recompute=True,
+                 settling=0.0, auto_settling=False, buck=0.0):
     """Add an opening to ``wall_set`` (outside recompute) and return it."""
     doc = wall_set.Document
     o = doc.addObject("App::FeaturePython", "LogOpening")
@@ -530,13 +557,82 @@ def make_opening(wall_set, wall=0, offset=1000.0, width=900.0, sill=800.0, heigh
     o.Height = height
     o.SlotWidth = slot_width
     o.SlotDepth = slot_depth
+    o.SettlingSpace = settling
+    o.AutoSettling = auto_settling
+    o.BuckThickness = buck
     o.Label = f"{kind}{len(wall_set.Openings)}"
     if App.GuiUp:
         ViewProviderOpening(o.ViewObject)
     wall_set.Openings = list(wall_set.Openings) + [o]
+    if buck > 0:
+        sync_bucks(wall_set)
     if recompute:
         doc.recompute()
     return o
+
+
+class LogBucks:
+    """Bucks (T-beitski) of every opening of a wall set that has
+    ``BuckThickness`` > 0, one solid per jamb. Depends on the set (and so on
+    its openings); created by ``sync_bucks`` / ``sync_walls``."""
+
+    TYPE = "Knut::LogBucks"
+
+    def __init__(self, obj, wall_set):
+        obj.Proxy = self
+        self.setup(obj)
+        obj.WallSet = wall_set
+
+    def setup(self, obj):
+        _add(obj, "App::PropertyLink", "WallSet", "Bucks", "The wall set whose openings these are")
+
+    def onDocumentRestored(self, obj):
+        obj.Proxy = self
+        self.setup(obj)
+
+    def dumps(self):
+        return None
+
+    def loads(self, state):
+        return None
+
+    __getstate__ = dumps
+    __setstate__ = loads
+
+    def execute(self, obj):
+        shapes = []
+        if obj.WallSet:
+            lay = layout_for(obj.WallSet)
+            for op in openings_for(obj.WallSet):
+                for poly, z0, z1 in notches.opening_bucks(lay, op):
+                    vs = [App.Vector(x, y, z0) for x, y in poly]
+                    face = Part.Face(Part.makePolygon(vs + [vs[0]]))
+                    shapes.append(face.extrude(App.Vector(0, 0, z1 - z0)))
+        obj.Shape = Part.makeCompound(shapes) if shapes else Part.Shape()
+
+
+def bucks_of(wall_set):
+    bs = [o for o in wall_set.InList if is_type(o, LogBucks) and o.WallSet == wall_set]
+    return bs[0] if bs else None
+
+
+def sync_bucks(wall_set):
+    """A LogBucks object exactly when some opening has a buck (outside recompute)."""
+    want = any(getattr(o, "BuckThickness", None) is not None and o.BuckThickness.Value > 0
+               for o in getattr(wall_set, "Openings", []) or [])
+    b = bucks_of(wall_set)
+    doc = wall_set.Document
+    if want and b is None:
+        b = doc.addObject("Part::FeaturePython", "LogBucks")
+        LogBucks(b, wall_set)
+        b.Label = f"{wall_set.Label}_Bucks"
+        if App.GuiUp:
+            ViewProviderLogWall(b.ViewObject)
+            b.ViewObject.ShapeColor = (0.62, 0.42, 0.25)
+    elif not want and b is not None:
+        doc.removeObject(b.Name)
+        b = None
+    return b
 
 
 # --------------------------------------------------------------------------
@@ -556,7 +652,8 @@ class ViewProviderLogWallSet:
 
     def claimChildren(self):
         r = roof_of(self.Object)
-        return walls_of(self.Object) + ([r] if r else []) + \
+        b = bucks_of(self.Object)
+        return walls_of(self.Object) + ([r] if r else []) + ([b] if b else []) + \
             list(getattr(self.Object, "Openings", []) or [])
 
     def getIcon(self):
@@ -644,6 +741,7 @@ def sync_walls(wall_set):
             r.ViewObject.ShapeColor = WOOD
     elif lay.roof is None and r is not None:
         doc.removeObject(r.Name)
+    sync_bucks(wall_set)
     walls = walls_of(wall_set)
     for w in walls[n:]:
         doc.removeObject(w.Name)

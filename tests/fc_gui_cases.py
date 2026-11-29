@@ -54,6 +54,18 @@ def cases():
         "gable": dict(points=rectangle(6000, 4000),
                       kw=dict(LogCount=8, GableWalls=[1, 3]),
                       shots=["iso", _gable_end, _gable_inside], iso_height=7000),
+        "skewdove": dict(points=[(0, 0), (3000, 0), (3800, 1600), (800, 1600)],
+                         kw=dict(LogCount=6, Profile="Square / hewn",
+                                 NotchType="Dovetail (full)", DovetailSlope=10),
+                         shots=["corner", "exploded"]),
+        "blinddove": dict(points=rectangle(6000, 4000),
+                          kw=dict(LogCount=6, Profile="Square / hewn",
+                                  NotchType="Dovetail (full)", TeeJoint="Blind"),
+                          interior=[((3000, 0), (3000, 4000))],
+                          shots=[_blind_tee_column]),
+        "bucks": dict(points=rectangle(6000, 4000), kw=dict(LogCount=12),
+                      interior=[((3000, 0), (3000, 4000))], after=_interior_door,
+                      shots=[_door_bucks]),
         "teesblind": dict(points=rectangle(6000, 4000),
                           kw=dict(LogCount=6, TeeJoint="Blind"),
                           interior=[((3000, 0), (3000, 4000)), ((3000, 2000), (6000, 2000))],
@@ -89,6 +101,60 @@ def _log_above(doc, ws, look):
     for o in doc.Objects:
         if o.ViewObject and features.is_type(o, features.LogWall):
             o.ViewObject.Visibility = True
+
+
+def _blind_tee_column(doc, ws, look):
+    """Host wall 0 and interior wall 4 near the tee, cut to a column and
+    pulled apart course by course: the half dovetail tails on the interior
+    logs and their housings in the host."""
+    import Part
+    from freecad.knut import features
+    walls = features.walls_of(ws)
+    box = Part.makeBox(700, 700, 4000, App.Vector(3000 - 350, -350, -10))
+    col = [(s, PINK) for s in walls[0].Shape.Solids[1:4]] + \
+          [(s, ORANGE) for s in walls[4].Shape.Solids[1:4]]
+    col.sort(key=lambda t: t[0].BoundBox.ZMin)
+    for o in doc.Objects:
+        if o.ViewObject:
+            o.ViewObject.Visibility = False
+    shown, zs = [], []
+    for k, (sh, colr) in enumerate(col):
+        c = sh.common(box)
+        c.translate(App.Vector(0, 0, k * 250))
+        p = doc.addObject("Part::Feature", f"Bt{k}")
+        p.Shape = c
+        p.ViewObject.ShapeColor = colr
+        shown.append(p)
+        zs.append(c.BoundBox.Center.z)
+    doc.recompute()
+    zc = sum(zs) / len(zs)
+    look("column", (3000, 0, zc), (3000 + 3000, 4000, zc + 2500), 2300)
+    look("column_out", (3000, 0, zc), (3000 + 3500, -3500, zc + 2000), 2300)
+    for p in shown:
+        doc.removeObject(p.Name)
+    for o in doc.Objects:
+        if o.ViewObject and features.is_type(o, features.LogWall):
+            o.ViewObject.Visibility = True
+
+
+def _interior_door(doc, ws):
+    from freecad.knut import features
+    features.make_opening(ws, wall=4, offset=1500, width=1000, sill=0, height=2000,
+                          kind="Door", slot_width=50, slot_depth=100, auto_settling=True,
+                          buck=45, recompute=False)
+
+
+def _door_bucks(doc, ws, look):
+    """Door in the interior wall: bucks (darker) in the jamb slots, the
+    settling space open above them."""
+    from freecad.knut import features
+    walls = features.walls_of(ws)
+    for w in walls[:4]:
+        w.ViewObject.Visibility = False
+    look("door", (3000, 2000, 1200), (3000 + 6000, 2000 - 2500, 2600), 3000)
+    look("door_top", (3000, 1500, 2000), (3000 + 1500, 1500 - 1200, 2000 + 900), 900)
+    for w in walls[:4]:
+        w.ViewObject.Visibility = True
 
 
 def _gable_end(doc, ws, look):
@@ -150,6 +216,9 @@ def shoot():
                 doc.recompute()
             walls = features.walls_of(ws)
             log(name, "walls", len(walls), "warnings", list(ws.Warnings))
+            from freecad.knut import features as _f
+            if _f.bucks_of(ws) is not None:
+                _f.bucks_of(ws).ViewObject.ShapeColor = (0.45, 0.28, 0.15)
             Gui.updateGui()
             view = Gui.ActiveDocument.ActiveView
             view.setCameraType("Orthographic")

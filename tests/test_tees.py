@@ -64,4 +64,21 @@ def test_dovetail_tee_falls_back():
     p = dict(profile_kind="square", profile_width=200.0, flush_corners=True)
     lt = lay([((3000, 0), (3000, 4000))], **p)
     plan = N.plan_notches(lt, N.NOTCH_DOVETAIL)
-    assert any("corners only" in w for w in plan.warnings)
+    assert any("cannot pass through" in w for w in plan.warnings)
+    assert not [r for r in plan.all_removals if isinstance(r, N.PlaneHak) and r.corner >= 4]
+
+
+def test_blind_dovetail_tee():
+    p = dict(profile_kind="square", profile_width=200.0, flush_corners=True, tee_joint="blind")
+    lt = lay([((3000, 0), (3000, 4000))], **p)
+    plan = N.plan_notches(lt, N.NOTCH_DOVETAIL)
+    assert not any("pass through" in w for w in plan.warnings)
+    tee = [c.index for c in lt.corners if c.kind == "tee"]
+    hs = [r for r in plan.all_removals if isinstance(r, N.PlaneHak) and r.corner in tee]
+    assert hs
+    for h in hs:
+        if h.tb > 0:  # interior over host: host footprint = interior width, ends at the axis
+            assert (h.a0, h.a1, h.b1) == (-100.0, 100.0, 0.0) and h.ta == 0
+        else:  # host over interior: flat
+            assert h.ta == 0 and h.tb == 0 and h.a1 == 0.0
+    assert {h.tb > 0 for h in hs} == {True, False}

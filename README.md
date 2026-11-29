@@ -74,6 +74,10 @@ interior walls.
     (Björk: the inhak ends "1/4 av bredden -5mm från centrum", the tooth's
     side "1/4 av bredden +5mm"; with `NotchGap` 10 the model reproduces
     those 10 mm). `InhakDepth` (0 = H/8). Same profiles as the Nordic knut.
+    Also cut at T-junctions: where the interior log is the upper one the
+    tröskel faces its projecting head (outside the host wall), as at a
+    corner; where the host log is upper there is no outer side, so the
+    tröskel is put towards the host log's end (a modelling choice).
   * *Dovetail (full)* and *Half dovetail* (square, hewn and two-sided
     logs): log ends stop flush with the crossing wall's outer face (no
     projection), and each crossing meets on one sloped plane. Full: the
@@ -85,9 +89,25 @@ interior walls.
     the tail on the upper side and along the length of the underside").
     Water runs out of the joint, and each log is locked against being
     pulled out along its axis. `DovetailSlope` (default 15 degrees, about
-    Stonehouse's "notch drop"; Gott uses 1:3). Right-angled corners only;
-    a skewed corner or a T-junction falls back to by-shape with a warning,
-    as does a slope too steep for the crossing overlap.
+    Stonehouse's "notch drop"; Gott uses 1:3). Corners from 30 to 150
+    degrees: on a skewed corner the footprint and the plane follow both
+    log directions; log ends stay square, so one end corner stands proud
+    of the crossing wall face (warned; a builder would cut the end parallel
+    to that face). A slope too steep for the crossing overlap warns.
+    At a T-junction with `TeeJoint` *Blind* the interior logs get a
+    **dovetailed blind notch** (ILBA 3.C commentary: a dovetail or half
+    dovetail is the first recommended way to make a blind notch resist
+    separation): a half dovetail on the interior log's end, which stops at
+    the host axis. Where the interior log lies on the host, the meeting
+    plane falls towards the interior log's end, so its tail widens towards
+    the end and cannot be pulled out; where the host lies on it the plane is
+    flat. The host is housed over exactly the interior log's width, so no
+    hidden pocket is left. A *Through* tee cannot be dovetailed and falls
+    back to by-shape with a warning.
+
+![Skewed full dovetail (63.4 degree corner), column pulled apart](docs/images/knut_skewdove_exploded.png)
+
+![Dovetailed blind notch at a T-junction: host (pink) and interior (orange) logs pulled apart](docs/images/knut_blinddove_column.png)
   * *None* leaves the logs overlapping as in step 1.
 * **Notch gap** (`NotchGap`, default 0 = scribed tight): a vertical gap left
   in every corner joint. For the Nordic knut and a saddle with `hUp` it is
@@ -115,17 +135,34 @@ interior walls.
   spline or jamb post the logs can settle along (ILBA 5.D: "Both sides of
   each opening shall be keyed vertically"; Gott: "spline notches ... 1-1/2
   inches wide and 4 inches deep"; Norwegian *beitski*, Swedish *gåt*; K3's
-  "mounting bar" in a "Notch" at a straight log end). The spline itself and
-  the settling space ILBA 5.A requires above the frame are not modelled:
-  include the settling space in `Height`. Grooves and corner notches are
+  "mounting bar" in a "Notch" at a straight log end). `Height` is the
+  frame height; the logs are sawn to `Height` + `SettlingSpace` (ILBA 5.A:
+  "Settling space shall be provided for all doors and windows"). With
+  `AutoSettling` the space is the wall set's `SettlingAllowance` (percent,
+  default 3) of `Height`, and any opening with less is reported. 3 % fits
+  logs dried to about 20 % (Treteknisk *Fokus på tre* 44: "ved ca. 20 %
+  trefuktighet vanlig å regne 2,5 cm - 3 cm synk per meter"; KNL-002
+  Table 1 works with 3 % settling); ILBA 5.A gives 6 % (3/4 in per foot)
+  for green logs. `BuckThickness` > 0 adds a buck at each jamb as a
+  separate solid (a `LogBucks` object; *Sync walls* creates or removes it
+  after the property is changed): a flange lining the jamb across the
+  wall, plus a comb filling the jamb slot, i.e. a T-shaped *T-beitski*
+  (KNL-002 7.3: comb at least 1/4 of the wall thickness and 45 x 45 mm).
+  The bucks stop at the frame height, so the settling space above them
+  stays open (KNL-002 7.3: "Beitski må monteres med tilstrekkelig
+  synkemonn"); they sit in wood the logs gave up, so they touch the logs
+  but cannot overlap them. Openings work in interior walls (by wall index)
+  as in outer walls. Grooves and corner notches are
   cut along whole logs first, as in the shop, so the header over a door
   keeps its groove. Warns when an opening is closer than ILBA 5.F's
   25.4 cm + D/2 to an intersecting wall's centreline.
+![Door in an interior wall: bucks in the jamb slots, settling space above](docs/images/knut_bucks_door.png)
+
 * **Interior walls and T-junctions** (`InteriorWalls`: pairs of points,
   start and end): an end on another wall's axis makes a T-junction. The
   interior wall starts half a course off the wall it meets, so their logs
-  cross and the current `NotchType` cuts the joint (a dovetail falls back to
-  by-shape there). `TeeJoint` *Through*: the interior logs run through and
+  cross and the current `NotchType` cuts the joint (a dovetail only with
+  *Blind*, see above). `TeeJoint` *Through*: the interior logs run through and
   project outside like a corner (the Nordic way, with knut heads on the
   outer wall). *Blind*: they stop at the other wall's axis, a blind notch
   (ILBA 3.C: "one log does not cross over or beyond the other"; K3-Cottage's

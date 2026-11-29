@@ -169,5 +169,11 @@ def test_dovetail_steep_slope_warns_and_skew_falls_back():
     sk = compute_layout(pts, LogParams(diameter=D, course_height=H, profile_kind="square",
                                        profile_width=W, log_count=2, flush_corners=True))
     plan = N.plan_notches(sk, N.NOTCH_DOVETAIL)
-    assert any("right angles only" in w for w in plan.warnings)
-    assert not [r for r in plan.all_removals if isinstance(r, N.PlaneHak)]
+    # 63.4 degrees: built, with the square-end warning
+    assert any("skewed dovetail" in w for w in plan.warnings)
+    assert [r for r in plan.all_removals if isinstance(r, N.PlaneHak)]
+    sharp = [(0, 0), (4000, 0), (9000, 1500), (5000, 1500)]
+    sk = compute_layout(sharp, LogParams(diameter=D, course_height=H, profile_kind="square",
+                                         profile_width=W, log_count=2, flush_corners=True))
+    plan = N.plan_notches(sk, N.NOTCH_DOVETAIL)
+    assert any("between 30 and 150" in w for w in plan.warnings)
