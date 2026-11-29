@@ -1117,3 +1117,41 @@ def make_log_list_sheet(wall_set, rows=None, name="LogList"):
                 put(r1 + i, c, v)
     doc.recompute()
     return sheet
+
+
+# --------------------------------------------------------------------------
+# BTLx export
+# --------------------------------------------------------------------------
+
+
+def btlx_parts(wall_set):
+    """``btlx.PartExport`` for every log piece, purlin and sawn member.
+
+    Pieces are measured on the finished solids: each solid of a log becomes
+    a part whose stock runs over that solid's extent along the log axis
+    (gable logs come out shorter, logs an opening passes through split)."""
+    from . import btlx
+
+    lay = layout_for(wall_set)
+    plan = notch_plan_for(wall_set, lay)
+    by_key = {notches.key(lg): lg for lg in lay.all_logs}
+    pieces = {}
+    for k, lg in by_key.items():
+        start, d, n = geometry._frame(lg)
+        rngs = []
+        for sol in geometry.notched_log_solid(lg, plan, by_key).Solids:
+            s = [(p - start).dot(d) for e in sol.Edges for p in e.discretize(24)]
+            rngs.append((max(0.0, min(s)), min(lg.length, max(s))))
+        pieces[k] = sorted(rngs)
+    return btlx.export_parts(lay, plan, openings_for(wall_set), pieces)
+
+
+def export_btlx(wall_set, path, parts=None):
+    """Write the wall set as a BTLx 2.3.1 file; returns the parts."""
+    from . import btlx
+
+    parts = parts if parts is not None else btlx_parts(wall_set)
+    name = wall_set.Document.Label or wall_set.Label
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(btlx.to_xml(name, parts))
+    return parts

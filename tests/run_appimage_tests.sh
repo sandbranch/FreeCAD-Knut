@@ -54,6 +54,14 @@ if [ "$GUI" != "--gui-only" ]; then
     run tests/fc_step4_test.py KNUT_STEP4_OK
     run tests/fc_member_test.py KNUT_MEMBER_OK
     run tests/fc_sill_test.py KNUT_SILL_OK
+    run tests/fc_btlx_test.py KNUT_BTLX_OK
+    # FreeCAD's Python has no lxml: validate the written files on the host.
+    python3 tests/validate_btlx.py tests/out/knut_square.btlx tests/out/knut_round.btlx \
+        tests/out/knut_sill.btlx | tee tests/out/btlx_validate.txt
+    if ! grep -q BTLX_VALID tests/out/btlx_validate.txt; then
+        echo "::error::BTLx files do not validate against the BTLx 2.3.1 schema"
+        status=1
+    fi
 fi
 if [ "$GUI" = "--gui" ] || [ "$GUI" = "--gui-only" ]; then
     run_gui tests/fc_gui_screenshot.py KNUT_GUI_OK

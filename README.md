@@ -338,6 +338,31 @@ interior walls.
   command fills a
   Spreadsheet (refreshed in place on the next run) and, when the document
   is saved, writes `<document>_<wall set>_loglist.csv` next to it.
+* **BTLx export** (command *Export BTLx* on a saved document, or
+  `features.export_btlx(ws, path)`): a BTLx 2.3.1 file (design2machine's
+  XML exchange format for timber CNC machining) with one part per log
+  piece, purlin and sawn member (joist, ceiling beam, rafter, roof board,
+  buck), each with its stock box and placement. Processings are written
+  only where they rebuild the model exactly: *JackRafterCut* for the roof
+  cuts of gable logs and the plumb cuts of rafters and boards, *Lap* for
+  box-shaped removals square to the part (corner laps of square logs cut
+  by shape, the rectangular cut-outs squared purlin necks leave in the
+  gable, the purlin necks themselves as four laps, joist and beam
+  housings, window sill and head laps, jamb slots). A door through a log
+  splits it into pieces, one part each. Everything else is listed per
+  part in a `NotExported` user attribute: round, D-log, two-sided, waney
+  and hewn sill sections (the part is the bounding box; BTLx has no
+  processing for a log's round profile), scribed grooves, saddle cups,
+  Nordic knut necks and haks, dovetails, dovetailed joists, rafter and
+  board notches in the eaves log, the scribed (whole) purlin joint. BTLx's
+  log-house processings (LogHouseHalfLap, LogHouseJoint, LogHouseFront,
+  manual pp. 35 to 45) describe box laps on a square stock as well; their
+  sign conventions are not verified by any reader here, so the plain Lap
+  covers those cases. Every processing is checked by a reader that
+  rebuilds its region from the parameters (ported from the FreeCAD
+  Mortise workbench, which ported compas_timber's), and the test suite
+  compares those regions with the OCCT solids; the files validate against
+  the published schema. Not tried on a machine or in a BTLx viewer.
 * After notching no two logs intersect (checked: zero common volume between
   every pair, crossing logs at corners and stacked logs alike, also on a
   60/120 degree plan), and every notched pair is in contact.
@@ -494,7 +519,9 @@ Markdown/docs-only pushes skip it. The full suites and the screenshots
 run in `.github/workflows/full.yml` nightly (skipped when `main` has not
 changed since the last green full run) and on demand with
 `gh workflow run full.yml`; it keeps the logs and screenshots as an
-artifact for 7 days.
+artifact for 7 days. BTLx files are validated against the BTLx 2.3.1
+schema with lxml (`tests/validate_btlx.py`, also in pytest); the schema
+is downloaded into `tests/out/btlx_schema/` (gitignored), not stored.
 
 ## Sources
 
@@ -688,6 +715,19 @@ artifact for 7 days.
   course, and the words *åsknut*, *åsände*, *åshode* (Sjömar calls the
   joint *knutskåra* with a *hals*, Andersson *åshak*). Those defaults are
   chosen and marked so in the property tooltips.
+
+### BTLx (2026-11-29)
+
+* design2machine, BTLx 2.3.1 schema
+  https://www.design2machine.com/btlx/BTLx_2_3_1.xsd and manual
+  `btlx_2_3_0.pdf` (part and reference side systems p. 5; JackRafterCut
+  pp. 10 to 11; Lap pp. 31 to 34; LogHouseHalfLap, LogHouseJoint,
+  LogHouseFront pp. 35 to 45, read for this export and not used).
+* FreeCAD Mortise workbench (same author, LGPL-2.1-or-later),
+  `freecad/mortise/btlx.py`: frames, the JackRafterCut and Lap readers and
+  the lap fitting, ported; they in turn port compas_timber (Gramazio
+  Kohler Research, MIT licence), `base.py` and `fabrication/jack_cut.py`,
+  `lap.py`.
 
 ## License
 

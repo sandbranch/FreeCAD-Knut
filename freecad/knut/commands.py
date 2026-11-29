@@ -111,6 +111,33 @@ class LogListCommand:
                 App.Console.PrintMessage(f"Log list written to {path}\n")
 
 
+class ExportBTLxCommand(LogListCommand):
+    """BTLx 2.3.1 file of the selected wall set (logs, purlins, members)."""
+
+    def GetResources(self):
+        return {"MenuText": "Export BTLx",
+                "ToolTip": "Write <document>_<wall set>.btlx next to the saved document: "
+                "one part per log piece, purlin and sawn member; roof cuts, square laps, "
+                "purlin necks, housings and jamb slots as processings, everything else "
+                "listed in each part's NotExported attribute"}
+
+    def IsActive(self):
+        return bool(self._sets()) and bool(App.ActiveDocument and App.ActiveDocument.FileName)
+
+    def Activated(self):
+        import os
+
+        from . import btlx
+
+        for ws in self._sets():
+            base = os.path.splitext(ws.Document.FileName)[0]
+            path = f"{base}_{ws.Label}.btlx"
+            parts = features.export_btlx(ws, path)
+            s = btlx.summary(parts)
+            App.Console.PrintMessage(f"BTLx written to {path}: {s}\n")
+
+
+Gui.addCommand("Knut_ExportBTLx", ExportBTLxCommand())
 Gui.addCommand("Knut_LogList", LogListCommand())
 Gui.addCommand("Knut_LogWalls", LogWallsCommand())
 Gui.addCommand("Knut_Opening", OpeningCommand())

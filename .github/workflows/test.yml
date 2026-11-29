@@ -25,7 +25,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: pip install pytest
+      # lxml: test_btlx.py validates against the BTLx schema (downloaded).
+      - run: pip install pytest lxml
       # The layout and notch planner are pure Python (no FreeCAD needed).
       - run: python -m pytest -q tests
 
