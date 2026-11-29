@@ -57,6 +57,7 @@ if [ "$GUI" != "--gui-only" ]; then
     run tests/fc_btlx_test.py KNUT_BTLX_OK
     run tests/fc_roof2_test.py KNUT_ROOF2_OK
     run tests/fc_house_test.py KNUT_HOUSE_OK
+    run tests/fc_legacy_test.py KNUT_LEGACY_OK
     # FreeCAD's Python has no lxml: validate the written files on the host.
     python3 tests/validate_btlx.py tests/out/knut_square.btlx tests/out/knut_round.btlx \
         tests/out/knut_sill.btlx | tee tests/out/btlx_validate.txt
