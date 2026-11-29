@@ -40,6 +40,14 @@ interior walls.
   * *D-log*: round outside, sawn flat inside. `ProfileWidth` runs from the
     round outside to the flat face. The inside is taken from the plan's
     orientation for closed plans and from `InsideLeft` for open ones.
+    Interior walls have an inside face on both sides, so by default
+    (`InteriorSection` *Flat both sides*) they are sawn flat on both faces
+    to the same wall thickness, `ProfileWidth` centred on the axis (a
+    *round on two sides* section). *Same as outer walls* keeps the D-log
+    section with its flat face on one side (files saved before this option
+    get that, so their geometry does not change). K3-Cottage has no D-log
+    profile and no interior wall type; its walls take their material and
+    profile one by one (User Guide 10.2, 15), which is what this is.
   * *Round on two sides*: flat inside and outside faces `ProfileWidth`
     apart, round top and bottom (K3-Cottage's "Swedish Cope square log",
     Björk's *bilat timmer*). The groove is still scribed to the round top
@@ -172,37 +180,112 @@ interior walls.
 * **Gable ends and purlins** (group *Roof*): `GableWalls` lists the outer
   walls that carry a log gable (for the default rectangle `[1, 3]`, the
   short walls); their neighbours become the eaves walls. Two roof planes
-  rise at `RoofPitch` (default 27 degrees) from the top of each eaves wall's
-  top log, on its axis. The gable walls continue above the eaves, course by
+  rise at `RoofPitch` from the top of each eaves wall's top log, on its
+  axis. The default 27 degrees is the Norwegian *fjordungsraust* (gable
+  height a quarter of the house width, atan(1/2) = 26.6 degrees), "omkring
+  27°" over most of Østlandet and Trøndelag (no.wikipedia *Torvtak*);
+  Sjömar 1988 found about 30 degrees in most surveyed Swedish buildings,
+  sod roofs flatter (22 to 27) and wood-covered roofs steeper. The roof
+  surface reaches `EavesOverhang` past the eaves wall faces (default 450:
+  Sjömar's "taksprånget 40-50 cm"); `GableOverhang` (500) is chosen, no
+  source gives it. The gable walls continue above the eaves, course by
   course with their own parity, until less than 40 mm would be left under
   the ridge (K3-Cottage's rule for walls trimmed by a roof slope: "a log is
   not created, if the height of its residue in the wall is less than the
   Minimum residue of sawcut"). Every gable log is cut along both roof
   planes, so the logs shorten towards the ridge and their ends follow the
-  slope. Purlins (Swedish *åsar*, Norwegian *åser*): `PurlinCount` side
-  purlins per roof side, evenly spaced between the eaves and the ridge,
-  plus a ridge purlin (*mönsås*, `RidgePurlin`), all round logs of
-  `PurlinDiameter` whose tops touch the roof planes. They run from gable
-  to gable and project `GableOverhang` past the gable faces. Purlins are
-  never cut; every gable log they pass through is notched around them,
-  which often splits a gable log into separate pieces between purlins. The
-  top log of each eaves wall serves as the eaves purlin (KNL-002:
-  *raftestokk*, "Øverste stokk på langveggen"; *raftesperre*, the rafter
-  "fra nederste takås ut over raftestokken"). A `LogRoof` object (made by
-  *Sync walls* / `make_wall_set`) shows the purlins and, with
-  `ShowRoofPlanes`, the two roof planes reaching `EavesOverhang` past the
-  eaves wall faces. `RidgeHeight` reports the ridge. Not modelled yet:
-  rafters, roof boards, a cut on the eaves top log to the slope (the plane
-  passes through its top on the axis, so its outer half stands slightly
-  proud of the roof plane), and any traditional lock between purlin and
-  gable (the joint here is the gable log scribed around a whole purlin; how
-  Nordic builders cut it was not researched in sources yet).
+  slope. Purlins (Swedish *åsar*, Norwegian *åser*): round logs of
+  `PurlinDiameter` (default 220 mm: Sjömar 1988 gives 22 to 23 cm top
+  diameter for a 7 to 8 m span) whose tops touch the roof planes, plus a
+  ridge purlin (*mönsås*, `RidgePurlin`) at the apex. Side purlins sit in
+  the seams between gable courses, one every `PurlinCourses` courses
+  counted down from the ridge (default 2: "som oftest ... over annenhver
+  stokk", no.wikipedia *Åstak* after Karlsen; Andersson 2016: "åsarna
+  timras in mellan gavelstockarna"); `PurlinCourses` 0 spaces `PurlinCount`
+  purlins per side evenly instead. They run from gable to gable and
+  project `GableOverhang` past the gable faces, warning when the clear span
+  exceeds 7 m (Andersson 2016: a support every 5 to 7 m).
+* **Purlin joint** (`PurlinJoint`): *Squared neck* (default) follows
+  Sjömar 1988, Fig. 98 C/D: where the purlin passes through the gable it is
+  hewn to a rectangular neck (`PurlinNeckWidth` x `PurlinNeckHeight`, 0 =
+  0.5 x 0.6 of the purlin diameter, read off the drawing by eye since it is
+  not dimensioned), and the gable has a matching rectangular cut-out that
+  spans the course seam: the gable log below is cut on its top, the one
+  above on its underside. Outside the gable the full round purlin runs on
+  as the verge overhang (*gavelsprång*). *Whole purlin* scribes the gable
+  logs around the whole round purlin (the behaviour before; files saved
+  before this option keep it, and their evenly spaced purlins).
+  Purlins are never cut, except by their own neck; the gable logs lose the
+  shaped purlin by the same rule as every notch, so the two cannot
+  intersect. The top log of each eaves wall serves as the eaves purlin
+  (KNL-002: *raftestokk*, "Øverste stokk på langveggen").
+* **Roof deck** (`RoofDeck`, separate solids in the roof object):
+  * *Boards on purlins (reistro)*: the åstak deck, boards from the eaves
+    to the ridge lying on the purlins ("På åstak ble det lagt reistro fra
+    mønet til raften", no.wikipedia *Torvtak*), `BoardThickness` (35 mm:
+    "helst over 1½" (3,5 cm)" under a sod roof) by `BoardWidth`, side by
+    side over the whole roof length. Where the eaves log stands proud of
+    the roof plane it loses that wood to the boards (Sjömar Fig. 100 B:
+    "Trovirket infällt i väggbandet"), which is the only shaping of the
+    eaves log the sources describe; no source says it is hewn to the slope
+    as a whole.
+  * *Rafters on purlins (ås-sparrtak)*: rafters `RafterWidth` x
+    `RafterHeight` at most `RafterSpacing` apart between the gables' inner
+    faces, from the eaves overhang to the ridge. Their tops are flush with
+    the gable top and the purlins sit one rafter depth lower (Andersson
+    2016 p. 128: "Sparrarnas överkant är placerade jäms med röstlivet ...
+    Åsarna ligger därför sparr-tjockleken under röstlivet"), so the roof
+    planes rise one rafter depth above the eaves logs. Each rafter is
+    notched into the eaves log ("hakade ... i ett urtag i väggbandet").
+  * Rafter and board sizes other than the board thickness are chosen, not
+    sourced.
+* **Floor and ceiling** (group *Floor*): `BeamWalls` names two parallel
+  walls; `FloorJoists` puts floor joists (*golvbjälkar*) across between
+  them, `JoistWidth` x `JoistHeight`, at most `JoistSpacing` apart
+  (Riksantikvaren: formerly 0.8 to 1.0 m), centred on the seam above
+  course `JoistCourse` of the first bearing wall (0: between the sill and
+  course 1; Andersson 2016 p. 79: "Fem golvåsar är intimrade mellan varv 1
+  och 2"). `JoistEnds` *Through* ends them flush with the bearing walls'
+  outer faces, visible outside (Andersson p. 70), *Housed* stops them at
+  the wall axis. `CeilingBeams` adds a beam course (*bjälklag*) the same
+  way, `CeilingCourse` seams below the top of the bearing wall (1: under
+  the top log; Sjömar p. 157: tie beams laid in "under väggbandet"). The
+  wall logs they pass are cut around them; joists and beams stay whole
+  (a `LogMembers` object). Jonsson 2021 describes joists dovetailed into
+  the sill logs (*laxstjärt*); that dovetail is not modelled, the housing
+  is square. Joist and beam sizes are chosen.
+* **Foundation** (`Foundation`): *Corner stones* under every corner and
+  T-junction (Sjömar p. 86: houses carried on stones under the corner
+  chains), or a *Foundation wall* under every wall, `FoundationHeight`
+  high (300: Fokus på tre 44 wants the sill at least 0.3 m above ground),
+  its outer face `FoundationSetback` inside the sill's (30 mm: "ca. 30 mm
+  utenfor grunnmuren"). The sill sits on it. The sill itself is still an
+  ordinary course: sources say it is thicker than the other logs and often
+  hewn to a trapezoid (Sjömar p. 88), which is not modelled.
 
 ![Gable house: gable logs cut to a 27 degree roof, two side purlins and a ridge purlin](docs/images/knut_gable_iso.png)
 
 ![Gable end, square on: logs follow the roof planes, purlins through the gable](docs/images/knut_gable_end.png)
 
 ![Gable from inside, eaves wall hidden: gable logs notched around the purlins](docs/images/knut_gable_inside.png)
+
+![Purlin through the gable, pulled apart: squared neck, rectangular cut-out across the course seam (Sjömar Fig. 98 C)](docs/images/knut_neck_apart.png)
+
+![Purlin necks from outside: the round purlin runs on past the gable face](docs/images/knut_neck_outside.png)
+
+![Reistro: roof boards from eaves to ridge on the purlins](docs/images/knut_reistro_iso.png)
+
+![Reistro, section at the eaves: the boards let into the eaves log](docs/images/knut_reistro_section.png)
+
+![Ås-sparrtak: rafters on purlins one rafter depth below the gable top, section across the house](docs/images/knut_rafters_section_all.png)
+
+![Ås-sparrtak from inside](docs/images/knut_rafters_inside.png)
+
+![Floor joists in the sill seam, ceiling beams under the top log, foundation wall (wall 0 hidden)](docs/images/knut_floor_cutaway.png)
+
+![Section through a joist at the bearing wall: through to the outer face, foundation set back 30 mm](docs/images/knut_floor_joint.png)
+
+![D-log house: interior wall sawn flat on both sides](docs/images/knut_dloginterior_section.png)
 
 * **Log list** (command *Log list* with a wall set or wall selected, or
   `features.log_list(ws)` / `make_log_list_sheet(ws)` /
@@ -358,14 +441,22 @@ App.ActiveDocument.recompute()
 
 ```sh
 python3 -m pytest tests          # layout core and notch planner, no FreeCAD needed
-tests/run_freecad_tests.sh       # Flatpak FreeCAD: headless walls, notches, joints + xvfb screenshots
-tests/run_appimage_tests.sh /path/to/squashfs-root/usr/bin [--gui | --gui-only]
+tests/run_freecad_tests.sh [--smoke]
+                                 # Flatpak FreeCAD: all headless suites + xvfb screenshots
+tests/run_appimage_tests.sh /path/to/squashfs-root/usr/bin [--gui | --gui-only | --smoke]
                                  # the same tests against an extracted FreeCAD AppImage
 ```
 
-CI (`.github/workflows/test.yml`) runs pytest and `run_appimage_tests.sh`
-against the official FreeCAD 1.1.4 AppImage (cached, extracted, so no
-FUSE), with the screenshot tests under xvfb.
+CI runs against the official FreeCAD 1.1.4 AppImage (cached, extracted, so
+no FUSE). On every push and pull request, `.github/workflows/test.yml`
+runs pytest and the smoke subset (`--smoke`: `fc_headless_test.py` and
+`fc_smoke_test.py`, a saddle house and a gable house with zero
+interference, contact and save/reopen checks), about 2 minutes;
+Markdown/docs-only pushes skip it. The full suites and the screenshots
+run in `.github/workflows/full.yml` nightly (skipped when `main` has not
+changed since the last green full run) and on demand with
+`gh workflow run full.yml`; it keeps the logs and screenshots as an
+artifact for 7 days.
 
 ## Sources
 
@@ -504,6 +595,51 @@ FUSE), with the screenshot tests under xvfb.
   on hewn pine corners, dovetail stiffness was "at least four times lower"
   than saddle notch (with projections), ultimate load about two times
   lower. Read from the abstract only.
+
+### Gables, purlins, deck, floor and sill (2026-11-29)
+
+* P. Sjömar, *Byggnadsteknik och timmermanskonst*, doctoral thesis,
+  Chalmers 1988, https://research.chalmers.se/publication/167344 : roof
+  pitch "omkring 30 grader" in most surveyed buildings, set as a quarter
+  or a third of the gable width (p. 66 to 67, Fig. 31); purlins "knutade
+  in i gavelröstena" (p. 161) with a squared neck (*hals*, B x H2) in a
+  cut-out spanning the seam, the round purlin running on as the
+  *gavelsprång* (Fig. 98 C/D); purlin tops on one line parallel to the
+  gable top; 22 to 23 cm top diameter for a 7 to 8 m span, 18 to 20 cm
+  continuous over a cross wall (Fig. 98); eaves "taksprånget 40-50 cm"
+  (p. 163); decking let into the eaves log (Fig. 100 B); tie beams under
+  the top log (p. 157); stones under the corners (p. 86); the sill thicker
+  and often hewn to a trapezoid (p. 88).
+* G. Andersson (ed.), *Timmerbyggnader: Tematiska undersökningar av
+  traditionella timringsmetoder*, Hantverkslaboratoriet, Göteborgs
+  universitet 2016, https://gupea.ub.gu.se/handle/2077/41561 : purlins
+  "timras in mellan gavelstockarna" (p. 124); purlins flush with the gable
+  top ("jäms med röstlivet") under boards, one rafter depth below it
+  under rafters (pp. 126 to 128); a purlin support every 5 to 7 m (p. 52);
+  floor joists "intimrade mellan varv 1 och 2" with projecting heads
+  (p. 79), or resting between two courses with visible ends (p. 70).
+* no.wikipedia *Åstak* and *Torvtak* (citing Gunnarsjaa 2007 and Karlsen,
+  *Lærebok i lafting* 1993): fjordungsraust about 27 degrees (gable height
+  a quarter of the width) over most of Østlandet and Trøndelag, 22 to 27
+  under sod roofs; purlins laftet into the gable, "som oftest ... over
+  annenhver stokk"; reistro from ridge to eaves on åstak; boards preferably
+  over 1.5 in (3.5 cm) under sod.
+* G. Jonsson, *Traditionell timring*, BA thesis, Göteborgs universitet
+  2021, p. 36: floor joists dovetailed into the lower sill logs.
+* Riksantikvaren, *Know your house: Log buildings*: joist centre distance
+  formerly 0.8 to 1.0 m.
+* Treteknisk, *Fokus på tre* 44: sill at least 0.3 m above ground, its
+  outer face about 30 mm outside the foundation wall.
+* KNL-002: settlement of log gables changes the roof angle (Table 1);
+  rafters must not push the *raftestokk* out as the house settles.
+* K3-Cottage User Guide v7.2: profiles are round, square and Swedish Cope
+  only (6.3); walls and beams take their material one by one (10.2, 11.2,
+  15).
+* Not found in any source: the purlin overhang past the gable, rafter
+  spacing and sizes, joist and beam sizes, the course of a loft beam
+  course, and the words *åsknut*, *åsände*, *åshode* (Sjömar calls the
+  joint *knutskåra* with a *hals*, Andersson *åshak*). Those defaults are
+  chosen and marked so in the property tooltips.
 
 ## License
 
