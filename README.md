@@ -14,12 +14,55 @@ interior walls.
 
 ![Profiles: round, D-log, round on two sides, square / hewn with and without wane; insets are sections through one wall](docs/images/knut_profiles.png)
 
+## User guide: a first house in five minutes
+
+![Knut house quick start: Nordic knut, hewn sill, door and windows with bucks, log gables, purlins, roof and ridge boards, floor joists, corner stones](docs/images/knut_house_iso.png)
+
+1. **Make a house.** Switch to the *Knut* workbench and press *Knut
+   house*. The dialog asks for six things: length and width (between the
+   wall axes, i.e. the log centre lines), logs per wall, log diameter,
+   roof pitch and whether you want an interior wall. The course height is
+   set to 0.94 x the diameter, inside ILBA's groove window. You get a
+   `KnutHouse` wall set with one object per wall, a roof object (gable
+   logs, purlins, roof boards, ridge boards), a members object (floor
+   joists, floor boards, ceiling beams, ceiling boards, corner stones),
+   the bucks and one object per door and window.
+2. **Look inside.** Hide the front wall (`KnutHouse_Wall0`, Space) and the
+   roof object: the floor boards lie on dovetailed joists in the seam over
+   the sill, the ceiling boards on beams under the top log. With the
+   interior wall, the joists and boards are laid in two bays, the cross
+   wall rises into the roof as a gable with the purlins through it, and
+   its door starts on the first log above the floor.
+
+   ![Knut house with an interior wall](docs/images/knut_househall_iso.png)
+
+   ![Front wall and roof hidden: floor boards on the joists, the interior wall with its door, ceiling boards on the ceiling beams (the posts standing in front are the bucks of the hidden front door and window)](docs/images/knut_househall_cutaway.png)
+
+3. **Edit it.** Select `KnutHouse` and change properties: `LogCount`,
+   `CourseHeight`, `Diameter`, `NotchType`, `RoofPitch`, `Points` (the
+   plan corners) and so on; everything rebuilds. The doors and windows
+   follow: each is tied to a corner or a wall's centre (`Anchor`,
+   `Offset`) and to courses (`SillCourse`, `HeadCourse`), so a longer
+   wall keeps the window 1200 mm from its corner and a new course height
+   keeps sills and heads on log edges. If an edit leaves an opening
+   without room (a head course that no longer exists, no log left above
+   it, too close to a corner) the wall set's `Warnings` say so.
+4. **Add or move openings.** Select a wall and press *Opening*, then set
+   `Kind`, `Anchor`, `Offset`, `Width`, and either `SillCourse` /
+   `HeadCourse` (recommended) or `SillHeight` / `Height`. `SlotWidth`,
+   `SlotDepth` and `BuckThickness` add the jamb slot and the buck.
+5. **Get the timber out.** *Log list* writes a spreadsheet (and a CSV
+   beside a saved document) with every log, purlin, joist, board and buck,
+   their lengths, joints and volumes; *Export BTLx* writes the processings
+   a CNC joinery line can read for the parts that map onto BTLx
+   (square laps, roof cuts, housings, jamb slots), listing the rest.
+
+![Knut house from the front left](docs/images/knut_house_front.png)
+
 ## What it does today
 
-![Knut house quick start: Nordic knut, hewn sill, door and windows with bucks, log gables, purlins, roof boards, floor joists, corner stones](docs/images/knut_house_iso.png)
-
 * **Knut house** command (or `features.make_knut_house(length, width,
-  log_count, diameter, course_height, pitch)`): a complete small cabin
+  log_count, diameter, course_height, pitch, interior_wall)`): a complete small cabin
   from a handful of parameters, as a demo and a starting point. Nordic
   knut corners, a hewn trapezoid sill, a door standing on the second log
   (the threshold log; Sjömar 1988 p. 82: "Normalt brukar tröskelstocken
@@ -27,10 +70,13 @@ interior walls.
   (or in the back wall when there is no room for ILBA's clearance) and
   one in a gable, all with jamb slots, bucks and 3 % settling space, sill
   and head on log edges; log gables on the short walls with seam purlins
-  and reistro boards, dovetailed floor joists across the short span,
-  corner stones. Everything stays an ordinary wall set to edit; the
-  openings are placed once from the layout. Its only warning is the
-  KNL-002 groove note every Nordic house with ILBA's groove rule gets.
+  and reistro boards with ridge boards, dovetailed floor joists across the
+  short span with floor boards on them, ceiling beams under the top log
+  with ceiling boards, corner stones; optionally an interior wall parallel
+  to the gables, rising into the roof as a gable, with a door. Everything
+  stays an ordinary wall set to edit, and the openings are tied to corners
+  and courses, so they follow edits. Its only warning is the KNL-002
+  groove note every Nordic house with ILBA's groove rule gets.
 * **Log walls** command: select a wire or sketch (closed or open), or select
   nothing to get a 6 x 4 m rectangle. It creates a `LogWallSet` holding the
   plan and the log parameters, plus one `LogWall` object per plan segment.
@@ -148,8 +194,18 @@ interior walls.
 * **Openings** (command *Opening*, or `features.make_opening(ws, wall,
   offset, width, sill, height, kind, slot_width, slot_depth)`): doors,
   windows and plain openings, one document object each, listed in the wall
-  set's `Openings`. `Offset` runs along the wall axis from its start
-  corner, `SillHeight` from the base plane. The opening is sawn through
+  set's `Openings`. `Anchor` says what `Offset` is measured from: the
+  wall's start corner (to the near jamb, the default and the behaviour of
+  older files), its end corner (back to the far jamb) or the wall centre
+  (to the opening's centre, negative towards the start), so the opening
+  keeps its place when the wall gets longer or shorter. `SillHeight` runs
+  from the base plane; `SillCourse` / `HeadCourse` (>= 0) instead start the
+  opening at the underside of one course and saw the logs up to the top of
+  another, so sills and heads stay on log edges when the course height or
+  log count changes (the frame is then the cut height minus the settling
+  space). Course numbers that no longer exist are clamped to the top
+  course and reported, as is an opening with no whole log left above it.
+  The opening is sawn through
   every log in its height range; logs end either side of it, each piece a
   separate solid. A log the opening would leave thinner than 40 mm is cut
   through instead (K3-Cottage's "minimum residue of sawcut") with a
@@ -351,8 +407,6 @@ interior walls.
 
 ![D-log house: interior wall sawn flat on both sides](docs/images/knut_dloginterior_section.png)
 
-![Knut house from the front left](docs/images/knut_house_front.png)
-
 ![Chamfered purlin neck in round gable logs, pulled apart (Sjömar Fig. 98 B)](docs/images/knut_chamfer_apart.png)
 
 ![Rafters with boards on top running along the ridge, an interior gable under them](docs/images/knut_interiorgable_iso.png)
@@ -547,6 +601,27 @@ ws.LogCount = 14
 App.ActiveDocument.recompute()
 ```
 
+* **Floor, ceiling and ridge boards**: `FloorBoards` and `CeilingBoards`
+  lay boards (`FloorBoardThickness` 35, `FloorBoardWidth` 150, both
+  chosen) on top of the floor joists and the ceiling beams, across them,
+  between the walls' inner faces taken at each wall's widest log, so they
+  never touch round logs (Andersson 2016 pp. 70 to 71, the reference
+  floor: "golvbrädorna ... är spikade på golvåsarna").
+  `SplitAtInteriorWalls` (on for new wall sets) lays joists, beams and
+  boards out in each bay between interior walls that run parallel to them
+  instead of sawing a slot through the interior wall. `RidgeBoards` puts
+  one board per roof face along the whole roof on top of the deck, cut
+  plumb where the two meet over the ridge (`RidgeBoardWidth` 150 and the
+  `BoardThickness`, chosen; the sources read only show boards hung over
+  the ridge to hold the cover, Andersson 2016 Figs. 6.8, 6.9). In the log
+  list they are `F<n>`, `C<n>` and `N<n>`; BTLx exports the ridge boards
+  with a plumb JackRafterCut.
+* **Old files keep their geometry**: properties added later take the old
+  behaviour when a file saved before them is opened (migration in
+  `onDocumentRestored`), and `tests/fc_legacy_test.py` opens fixtures saved
+  by older commits (`tests/data`), recomputes everything and compares each
+  object with the shape the old code stored, solid for solid.
+
 ## Tests
 
 ```sh
@@ -569,6 +644,11 @@ changed since the last green full run) and on demand with
 artifact for 7 days. BTLx files are validated against the BTLx 2.3.1
 schema with lxml (`tests/validate_btlx.py`, also in pytest); the schema
 is downloaded into `tests/out/btlx_schema/` (gitignored), not stored.
+
+Old-file fixtures: `tests/fc_legacy_save.py`, run from a git worktree of
+an older commit (instructions in its docstring), saves
+`tests/data/legacy_<commit>.FCStd`; `tests/fc_legacy_test.py` checks that
+the current code rebuilds every fixture's objects to the same solids.
 
 ## Sources
 
@@ -778,6 +858,43 @@ is downloaded into `tests/out/btlx_schema/` (gitignored), not stored.
   the lap fitting, ported; they in turn port compas_timber (Gramazio
   Kohler Research, MIT licence), `base.py` and `fabrication/jack_cut.py`,
   `lap.py`.
+
+### Floors, ridge, roof forms and the Norwegian lock (2026-11-29)
+
+* G. Andersson (ed.), *Timmerbyggnader*, Hantverkslaboratoriet 2016,
+  pp. 70 to 71 (reference floor: boards nailed on the joists), Figs. 6.8
+  and 6.9 (boards and cover hung over the ridge).
+* P. Sjömar 1988 (above), Fig. 97: rafters joined at the ridge "med blad
+  och dymlingar", no ridge board; p. 152 and the Fig. 98 caption: purlins
+  carried by the gables and a cross wall (the Knut house's interior wall).
+* Hipped (*valmat*) and lean-to (*pulpet*) roofs: searched, not built. No
+  hits for valm or pulpet in Sjömar 1988 or Andersson 2016.
+  no.wikipedia *Åstak* has one unreferenced sentence on hips ("med åspar i
+  husets lengderetning vekselvis krysslagt med åspar i tverretningen") and
+  says an åstak "kan også bære et ensidig pulttak". SINTEF Byggforsk
+  523.291 *Laftede vegger* (2006) §315 advises against trusses where log
+  walls run up into the gable; *Nybygging i seterlandskap* (Sør-Trøndelag
+  2002) §2.9 allows lean-tos on annexes, pitch 1:5 or 1:4. DigitaltMuseum
+  (Norsk skogmuseum, "Låve, stallåve") records a lafted annex with a
+  pulttak. None shows how the log walls under a hip or a lean-to are
+  formed (level walls with hip rafters, or log side walls trimmed to one
+  slope), so building either would be invention.
+* Norwegian lock (*nov med kam og kinninger*, Byggforsk 523.291 §441;
+  *Fokus på tre* 44: "laft med kam, også kalt tapplaft"): dimensioned
+  sources found this time, model not built yet. Gjør Det Selv, "Lær å
+  lafte" (Dovre Handverk's method), https://gjoerdetselv.com/handverker-teknikker/lar-a-lafte :
+  for a 15 cm log the kam (barke) is half the log width rounded up (8 cm),
+  centred; the kinninger run out 6 cm past the outer wall line ("like
+  langt ut i cm som stokken er bred i tommer"); barke height about half
+  the notch height, on the upper log (notch height + 2 cm) / 2, cut
+  5 to 10 mm low; bearing over 1/3 to 1/2 of the wall thickness. A
+  Norwegian drawing series republished on
+  https://ser-stroy.ru/norvejskaia-rybka-doma-i-bani-iz-lafeta/
+  (Tegning 10 to 13, 22, 27, Figur 17; original book not identified): a
+  7 x 7 cm square for the kam, kinninger ending 5 cm outside each face,
+  their apex at half the course height. Byggforsk 523.291 §432: medfar at
+  least 45 % on average, never under 35 % of the wall thickness. No
+  source states the kinning flank angle; it follows from those points.
 
 ## License
 
