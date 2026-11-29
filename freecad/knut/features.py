@@ -45,6 +45,7 @@ PROFILE_LABELS = {
 PROFILE_KINDS = list(PROFILE_LABELS)
 TEE_LABELS = {"Through": TEE_THROUGH, "Blind": TEE_BLIND}
 PURLIN_JOINT_LABELS = {"Squared neck (Sjömar Fig. 98)": "neck",
+                       "Chamfered neck, round gable logs (Sjömar Fig. 98 B)": "chamfer",
                        "Whole purlin (scribed)": "whole"}
 ROOF_DECK_LABELS = {"None": "none", "Boards on purlins (reistro)": "boards",
                     "Rafters on purlins (ås-sparrtak)": "rafters"}
@@ -263,16 +264,28 @@ class LogWallSet:
         _add(obj, P + "Enumeration", "PurlinJoint", "Roof",
              "How a purlin passes through the gable. Squared neck: the purlin is hewn to "
              "a rectangular neck where it passes the gable, in a rectangular cut-out "
-             "spanning the course seam (Sjömar 1988, Fig. 98 C/D). Whole purlin: gable "
-             "logs scribed around the round purlin")
+             "spanning the course seam (Sjömar 1988, Fig. 98 C/D, hewn gable logs). "
+             "Chamfered neck: top and bottom hewn to sloping flats (fasning), sitting in "
+             "notches in the round gable logs above and below (Fig. 98 B). Whole purlin: "
+             "gable logs scribed around the round purlin")
         _set_enum(obj, "PurlinJoint", list(PURLIN_JOINT_LABELS),
                   "Squared neck (Sjömar Fig. 98)")
         if new_joint and restoring:
             obj.PurlinJoint = "Whole purlin (scribed)"
         _add(obj, P + "Length", "PurlinNeckWidth", "Roof",
-             "Squared neck width; 0 = half the purlin diameter (chosen)", 0.0)
+             "Neck width at the purlin axis; 0 = 0.5 x the purlin diameter (squared) or "
+             "0.64 x (chamfered), chosen", 0.0)
         _add(obj, P + "Length", "PurlinNeckHeight", "Roof",
-             "Squared neck height; 0 = 0.6 x the purlin diameter (chosen)", 0.0)
+             "Neck height; 0 = 0.6 x the purlin diameter (squared) or 0.8 x (chamfered), "
+             "chosen", 0.0)
+        _add(obj, P + "Bool", "InteriorGables", "Roof",
+             "Interior walls parallel to the gables rise into the roof as gables, cut to "
+             "the roof planes (under rafters: to the rafters' undersides); the purlins pass "
+             "through them like through the gables (Sjömar 1988 p. 152 and Fig. 98: purlins "
+             "carried by the gables and a cross wall)", False)
+        _add(obj, P + "Bool", "RafterBoards", "Roof",
+             "With rafters: roof boards (tro) on top of them, running along the ridge "
+             "(Sjömar 1988 p. 161: on rafter roofs the boards lie along the house)", False)
         _add(obj, P + "Enumeration", "RoofDeck", "Roof",
              "Roof deck as separate solids. Boards: reistro from the eaves to the ridge "
              "on the purlins, let into the eaves log where it stands proud. Rafters: "
@@ -440,6 +453,8 @@ def params_for(obj):
         ridge_purlin=bool(obj.RidgePurlin),
         purlin_courses=int(getattr(obj, "PurlinCourses", 0)),
         purlin_joint=PURLIN_JOINT_LABELS.get(getattr(obj, "PurlinJoint", ""), "whole"),
+        interior_gables=bool(getattr(obj, "InteriorGables", False)),
+        rafter_boards=bool(getattr(obj, "RafterBoards", False)),
         purlin_neck_width=_val(obj, "PurlinNeckWidth", 0.0),
         purlin_neck_height=_val(obj, "PurlinNeckHeight", 0.0),
         roof_deck=ROOF_DECK_LABELS.get(getattr(obj, "RoofDeck", ""), "none"),

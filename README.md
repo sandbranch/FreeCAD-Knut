@@ -266,6 +266,30 @@ interior walls.
   its outer face `FoundationSetback` inside the sill's (30 mm: "ca. 30 mm
   utenfor grunnmuren"). The sill sits on it; under whole sills at two
   heights (below) each wall's foundation stops under its own sill.
+* **Chamfered purlin neck** (`PurlinJoint` *Chamfered neck, round gable
+  logs*): Sjömar Fig. 98 B, "Åsens infästning med dubbla skåror i
+  rundtimmer": in round gable logs the purlin is hewn to sloping flats
+  (*fasning*) top and bottom where it passes the gable and sits in
+  notches in the gable logs above and below. Modelled as a hexagonal neck
+  (`PurlinNeckWidth` 0 = 0.64 Dp at the axis, `PurlinNeckHeight` 0 =
+  0.8 Dp, the flats ending on the purlin's circle, 0.6 Dp wide; chosen
+  like the Nordic knut neck, Fig. 98 B is undimensioned); the gable logs
+  lose the shaped purlin, which gives the double notches. The squared
+  neck (Fig. 98 C) is the one Sjömar draws for hewn timber.
+* **Interior gables** (`InteriorGables`): interior walls parallel to the
+  gables rise into the roof course by course and are cut to the roof
+  planes like the gables, and the purlins pass through them with the same
+  joint (Sjömar p. 152: side purlins carry the roof "över till gavlar och
+  tvärväggar"; Fig. 98 caption: a purlin on the gables and a cross wall,
+  a continuous beam on three supports). Under rafters they stop at the
+  rafters' undersides, so the rafters rest on them.
+* **Boards on the rafters** (`RafterBoards`, with *Rafters on purlins*):
+  square sawn roof boards `BoardThickness` x `BoardWidth` on top of the
+  rafters, running along the ridge (Sjömar p. 161: "I ås-sparrtak, där
+  tron ligger i husets längdriktning"), from the eaves overhang to the
+  ridge over the roof's length; the top board on each side is trimmed to
+  the ridge. They are in the log list (`T<n>`) and the BTLx export (plain
+  parts).
 * **Sill** (*syll*, group *Sill*): `SillType` *Thicker round log* or
   *Hewn trapezoid* makes course 0 of every wall a sill. Sjömar 1988 p. 82:
   "När den ursprungliga syllen finns kvar är den grövre än övrigt
@@ -311,6 +335,12 @@ interior walls.
 ![Section through a joist at the bearing wall: through to the outer face, foundation set back 30 mm](docs/images/knut_floor_joint.png)
 
 ![D-log house: interior wall sawn flat on both sides](docs/images/knut_dloginterior_section.png)
+
+![Chamfered purlin neck in round gable logs, pulled apart (Sjömar Fig. 98 B)](docs/images/knut_chamfer_apart.png)
+
+![Rafters with boards on top running along the ridge, an interior gable under them](docs/images/knut_interiorgable_iso.png)
+
+![Interior wall rising into the roof as a gable, stopped under the rafters, purlins through it (eaves wall and deck hidden)](docs/images/knut_interiorgable_inside.png)
 
 ![Hewn trapezoid sills at a corner: whole sill and half sill on a foundation wall, dovetailed joist ends](docs/images/knut_sill_corner.png)
 
@@ -673,7 +703,10 @@ is downloaded into `tests/out/btlx_schema/` (gitignored), not stored.
   gable top; 22 to 23 cm top diameter for a 7 to 8 m span, 18 to 20 cm
   continuous over a cross wall (Fig. 98); eaves "taksprånget 40-50 cm"
   (p. 163); decking let into the eaves log (Fig. 100 B); tie beams under
-  the top log (p. 157); stones under the corners (p. 86); the sill thicker
+  the top log (p. 157); purlins carried by the gables and cross walls
+  (p. 152); boards along the house on rafter roofs (p. 161); the purlin
+  in round gable logs with a chamfered neck and double notches (Fig. 98
+  B); stones under the corners (p. 86); the sill thicker
   and often hewn to a trapezoid, half sills on level foundations, sills
   at different heights (p. 82, Fig. 42); *stånda* (glossary).
 * G. Andersson (ed.), *Timmerbyggnader: Tematiska undersökningar av

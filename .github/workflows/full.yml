@@ -72,7 +72,7 @@ jobs:
 
       # freecadcmd exits 0 even when the script raises, so the runner greps
       # each test's own log in tests/out/ for its success marker.
-      - name: Headless FreeCAD suites (walls, notches, joints, profiles, features, roof, step 4, members, sill, BTLx)
+      - name: Headless FreeCAD suites (walls, notches, joints, profiles, features, roof, step 4, members, sill, BTLx, roof 2)
         run: tests/run_appimage_tests.sh ./squashfs-root/usr/bin
 
       # Screenshots need a real X server: Qt offscreen has no OpenGL for

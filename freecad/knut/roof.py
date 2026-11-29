@@ -70,6 +70,14 @@ DEFAULT_PURLIN_COURSES = 2
 #: drawing by eye.
 NECK_WIDTH_FACTOR = 0.5
 NECK_HEIGHT_FACTOR = 0.6
+#: Chamfered neck in round gable logs (Sjömar Fig. 98 B, "Åsens infästning
+#: med dubbla skåror i rundtimmer": the purlin's top and bottom are hewn to
+#: sloping flats, *fasning*, so the neck sits in notches in the gable logs
+#: above and below it). Undimensioned; chosen like the Nordic knut neck:
+#: width at the axis 0.64 Dp (Bjork 2021's 140/220), height 0.8 Dp, the top
+#: and bottom flats ending on the purlin's circle (0.6 Dp wide).
+CHAMFER_WIDTH_FACTOR = 0.64
+CHAMFER_HEIGHT_FACTOR = 0.8
 #: Andersson 2016 p. 52: purlins need a support every 5 to 7 m.
 MAX_PURLIN_SPAN = 7000.0
 #: Board thickness for a reistro deck: no.wikipedia Torvtak: "helst over
@@ -119,8 +127,13 @@ class Roof:
     ridge_range: Optional[Tuple[float, float]] = None
     #: Rafters and roof boards (``members.Member``), never cut.
     deck: list = field(default_factory=list)
-    #: Purlin necks (squared, through the gable): (width, height) or None.
+    #: Purlin necks through the gables: (width at the axis, height) or None.
     neck: Optional[Tuple[float, float]] = None
+    #: Chamfered neck (Sjömar Fig. 98 B): width of its top and bottom flats
+    #: on the purlin's circle; None for the squared neck.
+    neck_top: Optional[float] = None
+    #: Interior walls that rise into the roof as gables (cut to the planes).
+    interior_gables: List[int] = field(default_factory=list)
     #: Vertical drop of the purlin tops below the roof planes (rafters).
     purlin_drop: float = 0.0
 
@@ -232,6 +245,24 @@ def plan_roof(layout, params, warnings: List[str]) -> Optional[Roof]:
         warnings.append(
             f"the gables have {len(eaves)} different eaves walls (2 expected for one ridge); "
             "gable logs are cut to the roof planes but no purlins are built")
+
+    # Interior walls parallel to the gables rise into the roof too (Sjömar
+    # p. 152: side purlins carry the roof "över till gavlar och tvärväggar";
+    # Fig. 98 caption: a purlin on the gables and a cross wall). Under
+    # rafters they stop at the rafters' undersides.
+    if getattr(params, "interior_gables", False) and len(roof.planes) == 2:
+        gx, gy = layout.walls[roof.gable_walls[0]].direction
+        for w in layout.walls:
+            if not w.interior or not w.logs:
+                continue
+            ux, uy = w.direction
+            if abs(ux * gy - uy * gx) > 1e-6:
+                continue
+            gable_planes[w.index] = [RoofPlane(p.eaves_wall, p.point, p.normal, p.z0 - rise,
+                                               p.slope) for p in roof.planes]
+            roof.interior_gables.append(w.index)
+        if not roof.interior_gables:
+            warnings.append("InteriorGables: no interior wall runs parallel to the gables")
 
     # Gable courses above the eaves height.
     H = params.course_height
@@ -373,7 +404,7 @@ def _plan_purlins(layout, params, roof: Roof, warnings: List[str]) -> None:
         # Clear of the eaves walls and interior walls? (signed distances of
         # each wall's ends from the purlin line, in plan)
         for w in layout.walls:
-            if w.index in roof.gable_walls or not w.logs:
+            if w.index in roof.gable_walls or w.index in roof.interior_gables or not w.logs:
                 continue
             wtop = max(q.top for q in w.logs)
             if wtop <= lg.bottom + EPS:
@@ -393,6 +424,18 @@ def _plan_purlins(layout, params, roof: Roof, warnings: List[str]) -> None:
                             f"{Dp:g} mm purlin; gable logs scribed around the whole purlin")
         else:
             roof.neck = (B, H2)
+    elif params.purlin_joint == "chamfer" and roof.purlins:
+        B = params.purlin_neck_width or CHAMFER_WIDTH_FACTOR * Dp
+        H2 = params.purlin_neck_height or CHAMFER_HEIGHT_FACTOR * Dp
+        top = 2.0 * math.sqrt(max(Rp * Rp - (H2 / 2) ** 2, 0.0))
+        if H2 >= Dp - EPS or B > Dp - EPS or top > B + EPS:
+            warnings.append(f"chamfered purlin neck {B:g} wide, {H2:g} high does not fit the "
+                            f"{Dp:g} mm purlin (its flats, {top:.0f} wide on the circle, must "
+                            "be narrower than the neck); gable logs scribed around the whole "
+                            "purlin")
+        else:
+            roof.neck = (B, H2)
+            roof.neck_top = top
     if roof.ridge_range is not None and roof.purlins:
         clear = (roof.ridge_range[1] - roof.ridge_range[0]) - 2 * roof.gable_overhang \
             - 2 * (ga.logs[0].half_width if ga.logs else 0.0)
@@ -474,3 +517,44 @@ def _plan_deck(layout, params, roof: Roof, warnings: List[str]) -> None:
             roof.deck.append(Member(kind, tuple(pts), (ex * width, ey * width, 0.0),
                                     f"{kind} {i + 1} over wall {p.eaves_wall}", size,
                                     "on the purlins"))
+    if params.roof_deck == "rafters" and getattr(params, "rafter_boards", False):
+        _boards_on_rafters(layout, params, roof, d_ridge_a, xy, s0, s1)
+
+
+def _boards_on_rafters(layout, params, roof: Roof, d_ridge_a, xy, s0, s1) -> None:
+    """Roof boards (tro) on top of the rafters, running along the ridge.
+
+    Sjömar 1988 p. 161: "I ås-sparrtak, där tron ligger i husets
+    längdriktning" (on rafters the boards lie along the house). Square
+    sawn boards ``board_thickness`` thick, ``board_width`` wide measured up
+    the slope, side by side from the eaves overhang to the ridge, over the
+    roof's length (gable overhang to gable overhang); the last one up each
+    side is trimmed to the ridge.
+    """
+    from .members import Member
+
+    ex, ey = roof.ridge_dir
+    cos_p = math.cos(math.radians(roof.pitch_deg))
+    t = params.board_thickness
+    step = params.board_width * cos_p  # horizontal run of one board
+    length = s1 - s0
+    for p in roof.planes:
+        w = layout.walls[p.eaves_wall]
+        reach = (w.logs[0].half_width if w.logs else 0.0) + roof.eaves_overhang
+        d_r = d_ridge_a if p is roof.planes[0] else roof.span - d_ridge_a
+        k = math.sqrt(1.0 + p.slope * p.slope)
+        nv = (-p.slope * p.normal[0] / k, -p.slope * p.normal[1] / k, 1.0 / k)
+        n = max(1, int(math.ceil((d_r + reach) / step - 1e-9)))
+        for i in range(n):
+            da = -reach + i * step
+            db = min(d_r, da + step)
+            if db - da < 1e-6:
+                continue
+            pa, pb = xy(p, s0, da), xy(p, s0, db)
+            A = (pa[0], pa[1], p.z0 + p.slope * da)
+            Bp = (pb[0], pb[1], p.z0 + p.slope * db)
+            C = tuple(Bp[j] + nv[j] * t for j in range(3))
+            Dd = tuple(A[j] + nv[j] * t for j in range(3))
+            roof.deck.append(Member("board", (A, Bp, C, Dd), (ex * length, ey * length, 0.0),
+                                    f"board {i + 1} on the rafters over wall {p.eaves_wall}",
+                                    (length, (db - da) / cos_p, t), "on the rafters"))

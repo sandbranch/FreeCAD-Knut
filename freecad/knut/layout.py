@@ -431,9 +431,16 @@ class LogParams:
     purlin_diameter: float = 220.0
     ridge_purlin: bool = True
     #: How a purlin passes through the gable: ``"neck"`` (squared neck in a
-    #: rectangular cut-out spanning the course seam, Sjömar Fig. 98 C/D) or
-    #: ``"whole"`` (gable logs scribed around the whole round purlin).
+    #: rectangular cut-out spanning the course seam, Sjömar Fig. 98 C/D),
+    #: ``"chamfer"`` (neck chamfered top and bottom, in notches in the round
+    #: gable logs above and below, Fig. 98 B) or ``"whole"`` (gable logs
+    #: scribed around the whole round purlin).
     purlin_joint: str = "neck"
+    #: Interior walls parallel to the gables rise into the roof as gables
+    #: (cut to the roof planes, or to the rafters' undersides).
+    interior_gables: bool = False
+    #: Rafters: also lay roof boards on top of them, along the ridge.
+    rafter_boards: bool = False
     #: Squared neck width and height; 0 = 0.5 and 0.6 of the purlin diameter.
     purlin_neck_width: float = 0.0
     purlin_neck_height: float = 0.0

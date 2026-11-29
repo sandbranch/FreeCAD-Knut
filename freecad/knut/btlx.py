@@ -618,6 +618,10 @@ def member_part(m, name: str) -> Tuple[Part, list, List[str]]:
     """(part, processings, skipped) of a sawn member."""
     pts = [Vec.of(p) for p in m.points]
     procs, skipped = [], []
+    if m.kind == "board" and m.dims and abs(m.dims[0] - m.length) < 1e-6:
+        # boards on the rafters: along the ridge, square sawn, square ends
+        f = [Vec.of(p) for p in m.face]
+        return _part_from_points(name, pts, Vec.of(m.extrude), f[3] - f[0]), procs, skipped
     if m.kind in ("rafter", "board"):
         f = [Vec.of(p) for p in m.face]
         X = (f[1] - f[0]).normalized()  # up the slope

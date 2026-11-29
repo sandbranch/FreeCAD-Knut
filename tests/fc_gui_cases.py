@@ -89,6 +89,16 @@ def cases():
                              JoistJoint="Dovetail (laxstjärt, Jonsson 2021)",
                              Foundation="Foundation wall"),
                      shots=["corner", _sill_section, _sill_dovetail]),
+        "chamfer": dict(points=rectangle(6000, 4000),
+                        kw=dict(LogCount=8, GableWalls=[1, 3],
+                                PurlinJoint="Chamfered neck, round gable logs (Sjömar Fig. 98 B)"),
+                        shots=[_neck_closeup]),
+        "interiorgable": dict(points=rectangle(5000, 4000),
+                              kw=dict(LogCount=6, GableWalls=[1, 3], InteriorGables=True,
+                                      RoofDeck="Rafters on purlins (ås-sparrtak)",
+                                      RafterBoards=True),
+                              interior=[((2500, 0), (2500, 4000))],
+                              shots=["iso", _interior_gable], iso_height=6500),
         "teesblind": dict(points=rectangle(6000, 4000),
                           kw=dict(LogCount=6, TeeJoint="Blind"),
                           interior=[((3000, 0), (3000, 4000)), ((3000, 2000), (6000, 2000))],
@@ -289,6 +299,30 @@ def _rafters_inside(doc, ws, look):
     walls = features.walls_of(ws)
     walls[0].ViewObject.Visibility = False
     look("inside", (2500, 2000, 2200), (2500 - 4000, 2000 - 6000, 1200), 4200)
+    walls[0].ViewObject.Visibility = True
+
+
+def _interior_gable(doc, ws, look):
+    """Eaves wall 0 and the roof hidden: the interior wall rising into the
+    roof under the rafters, the purlins through it."""
+    from freecad.knut import features
+    lay = features.layout_for(ws)
+    walls = features.walls_of(ws)
+    roof = features.roof_of(ws)
+    walls[0].ViewObject.Visibility = False
+    # Show only the purlins of the roof object: a temporary copy.
+    from freecad.knut import geometry, notches
+    plan = features.notch_plan_for(ws, lay)
+    by = {notches.key(lg): lg for lg in lay.all_logs}
+    pur = Part.makeCompound([geometry.notched_log_solid(p, plan, by) for p in lay.roof.purlins])
+    roof.ViewObject.Visibility = False
+    o = doc.addObject("Part::Feature", "PurlinsOnly")
+    o.Shape = pur
+    o.ViewObject.ShapeColor = ORANGE
+    doc.recompute()
+    look("inside", (2500, 2000, 2000), (2500 - 3500, 2000 - 6500, 2600), 4200)
+    doc.removeObject(o.Name)
+    roof.ViewObject.Visibility = True
     walls[0].ViewObject.Visibility = True
 
 

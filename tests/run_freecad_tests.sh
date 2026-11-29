@@ -70,6 +70,11 @@ grep -q KNUT_BTLX_OK tests/out/fc_btlx_test.txt || status=1
 python3 tests/validate_btlx.py tests/out/knut_square.btlx tests/out/knut_round.btlx \
     tests/out/knut_sill.btlx | tail -1 | grep -q BTLX_VALID || status=1
 
+timeout 1200 $CAP flatpak run --command=FreeCADCmd org.freecad.FreeCAD \
+    tests/fc_roof2_test.py >/dev/null 2>&1
+cat tests/out/fc_roof2_test.txt
+grep -q KNUT_ROOF2_OK tests/out/fc_roof2_test.txt || status=1
+
 timeout 300 xvfb-run -a -s "-screen 0 1920x1200x24" $CAP flatpak run \
     --socket=x11 --env=QT_QPA_PLATFORM=xcb org.freecad.FreeCAD tests/fc_gui_screenshot.py >/dev/null 2>&1
 cat tests/out/fc_gui_screenshot.txt

@@ -877,7 +877,8 @@ def _plan_member_cuts(layout: Layout, plan: NotchPlan) -> None:
         return
     bearing = {int(i) for i in (layout.params.beam_walls or ())}
     odd = set()
-    gables = set(layout.roof.gable_walls) if layout.roof is not None else set()
+    gables = set(layout.roof.gable_walls) | set(layout.roof.interior_gables) \
+        if layout.roof is not None else set()
     for m in ms:
         for lg in layout.logs:
             # Gable wall logs are cut to the roof planes, below the deck.
@@ -913,7 +914,7 @@ def _plan_roof_cuts(layout: Layout, plan: NotchPlan) -> None:
         ux, uy = pu.end[0] - px0, pu.end[1] - py0
         L = math.hypot(ux, uy)
         ux, uy = ux / L, uy / L
-        for g in roof.gable_walls:
+        for g in list(roof.gable_walls) + list(getattr(roof, "interior_gables", [])):
             wall = layout.walls[g]
             wx, wy = wall.direction
             den = ux * wy - uy * wx
@@ -927,8 +928,9 @@ def _plan_roof_cuts(layout: Layout, plan: NotchPlan) -> None:
                 # over the gable's thickness along the purlin.
                 half = wall.logs[0].half_width / max(abs(den), 1e-6)
                 B, H2 = roof.neck
+                top = roof.neck_top if getattr(roof, "neck_top", None) else B
                 plan.removals.setdefault(key(pu), []).append(
-                    Neck(-1, t - half, t + half, Hexagon(B, B, H2 / 2.0)))
+                    Neck(-1, t - half, t + half, Hexagon(top, B, H2 / 2.0)))
             # Through the gable only the neck remains of the purlin.
             p_lo, p_hi = pu.bottom, pu.top
             if roof.neck is not None:
