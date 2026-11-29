@@ -107,3 +107,69 @@ def test_convex_overlap_basics():
     c = M.box_member("x", (50, 0), (0, 1), 100, 20, 20, 40)
     assert M.convex_overlap(a.points, M.member_edges(a), b.points, M.member_edges(b))
     assert not M.convex_overlap(a.points, M.member_edges(a), c.points, M.member_edges(c))
+
+
+# -- floor and ceiling boards, bays split by interior walls -----------------
+
+
+def test_floor_boards_on_the_joists():
+    lt = house(beam_walls=(0, 2), floor_joists=True, floor_boards=True)
+    js = [m for m in lt.members if m.kind == "joist"]
+    bs = [m for m in lt.members if m.kind == "floor board"]
+    top = max(m.z_range[1] for m in js)
+    assert bs and all(m.z_range == pytest.approx((top, top + 35)) for m in bs)
+    # across the joists (along wall 0, x), between the inner faces
+    ys = sorted(y for m in bs for y in (p[1] for p in m.points))
+    assert ys[0] == pytest.approx(D / 2) and ys[-1] == pytest.approx(4000 - D / 2)
+    widths = {round(m.dims[1], 6) for m in bs}
+    assert len(widths) == 1 and max(widths) <= 150
+    xs = [x for m in bs for x in (p[0] for p in m.points)]
+    assert min(xs) == pytest.approx(D / 2) and max(xs) == pytest.approx(6000 - D / 2)
+    # they touch no log: no member cut beyond the joists' own
+    plan = N.plan_notches(lt)
+    cut = {k for k, rs in plan.removals.items() for r in rs if isinstance(r, N.MemberCut)}
+    assert cut == {(0, 0), (0, 1), (2, 0), (2, 1)}
+    area = sum(m.volume for m in bs) / 35
+    assert area == pytest.approx((6000 - D) * (4000 - D))
+
+
+def test_ceiling_boards_on_the_beams():
+    lt = house(beam_walls=(0, 2), ceiling_beams=True, ceiling_boards=True)
+    cs = [m for m in lt.members if m.kind == "ceiling beam"]
+    bs = [m for m in lt.members if m.kind == "ceiling board"]
+    assert bs and min(m.z_range[0] for m in bs) == pytest.approx(max(m.z_range[1] for m in cs))
+
+
+def test_interior_wall_parallel_to_joists_splits_the_bays():
+    extra = [((2500.0, 0.0), (2500.0, 4000.0))]
+    p = dict(log_count=8, beam_walls=(0, 2), floor_joists=True, floor_boards=True)
+    old = compute_layout(rectangle(6000, 4000), LogParams(**p), extra_walls=extra)
+    new = compute_layout(rectangle(6000, 4000), LogParams(split_at_interior=True, **p),
+                         extra_walls=extra)
+    hw = D / 2
+    for lt, split in ((old, False), (new, True)):
+        plan = N.plan_notches(lt)
+        cut = {k[0] for k, rs in plan.removals.items() for r in rs
+               if isinstance(r, N.MemberCut)}
+        if split:
+            assert 4 not in cut  # the interior wall keeps its logs whole
+            for m in lt.members:
+                xs = [q[0] for q in m.points]
+                assert max(xs) <= 2500 - hw + 1e-6 or min(xs) >= 2500 + hw - 1e-6
+            js = [m for m in lt.members if m.kind == "joist"]
+            left = [m for m in js if m.points[0][0] < 2500]
+            # bays 125..2375 (2250 / 800 -> 3) and 2625..5875 (3250 / 800 -> 4)
+            assert len(left) == 3 and len(js) == 7
+        bs = [m for m in lt.members if m.kind == "floor board"]
+        area = sum(m.volume for m in bs) / 35
+        want = (6000 - D - (2 * hw if split else 0)) * (4000 - D)
+        assert area == pytest.approx(want)
+
+
+def test_split_ignores_interior_walls_across_the_joists():
+    extra = [((0.0, 2000.0), (6000.0, 2000.0))]
+    p = dict(log_count=8, beam_walls=(0, 2), floor_joists=True)
+    a = compute_layout(rectangle(6000, 4000), LogParams(**p), extra_walls=extra)
+    b = compute_layout(rectangle(6000, 4000), LogParams(split_at_interior=True, **p),
+                       extra_walls=extra)
+    assert [m.face for m in a.members] == [m.face for m in b.members]

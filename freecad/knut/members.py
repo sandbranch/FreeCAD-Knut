@@ -43,7 +43,8 @@ Point3 = Tuple[float, float, float]
 class Member:
     """A prism: convex planar ``face`` swept along ``extrude``."""
 
-    kind: str  # "joist", "ceiling beam", "rafter", "board", "foundation"
+    kind: str  # "joist", "ceiling beam", "floor board", "ceiling board", "rafter",
+    # "board", "ridge board", "foundation"
     face: Tuple[Point3, ...]
     extrude: Point3
     label: str = ""
@@ -242,26 +243,23 @@ def dovetail_joist(kind: str, start: Point2, direction: Point2, length: float, w
                   "dovetail")
 
 
-def _beam_course(layout, kind: str, course_of, width: float, height: float,
-                 spacing: float, ends: str, warnings: List[str],
-                 joint: str = "housed", tail: float = 0.0,
-                 taper: float = JOIST_TAIL_TAPER) -> List[Member]:
-    """Beams across the house between the two ``beam_walls``, centred on a
-    course seam of the first bearing wall chosen by ``course_of(wall)``."""
+def _bearing(layout, kind: str, warnings: List[str]):
+    """(wall a, wall b, beam direction, gap between the axes) for members
+    spanning between the two ``beam_walls``, or None with a warning."""
     p = layout.params
     idx = [int(i) for i in (p.beam_walls or ())]
     if len(idx) != 2 or any(not 0 <= i < len(layout.walls) for i in idx) or idx[0] == idx[1]:
         warnings.append(f"{kind}s need two bearing walls (BeamWalls), got {list(idx)}; "
                         "none built")
-        return []
+        return None
     wa, wb = layout.walls[idx[0]], layout.walls[idx[1]]
     if not wa.logs or not wb.logs:
-        return []
+        return None
     ua, ub = wa.direction, wb.direction
     if abs(ua[0] * ub[1] - ua[1] * ub[0]) > 1e-6:
         warnings.append(f"bearing walls {idx[0]} and {idx[1]} are not parallel; "
                         f"no {kind}s built")
-        return []
+        return None
     # Beam direction: across, from wall a to wall b.
     nx, ny = -ua[1], ua[0]
     gap = (wb.start[0] - wa.start[0]) * nx + (wb.start[1] - wa.start[1]) * ny
@@ -269,14 +267,14 @@ def _beam_course(layout, kind: str, course_of, width: float, height: float,
         nx, ny, gap = -nx, -ny, -gap
     if gap < EPS:
         warnings.append(f"bearing walls {idx[0]} and {idx[1]} lie on one line; no {kind}s")
-        return []
-    k = course_of(wa)
-    if k is None:
-        return []
-    z_seam = (wa.logs[k].z + wa.logs[k + 1].z) / 2.0
-    z0, z1 = z_seam - height / 2.0, z_seam + height / 2.0
-    # Along wall a: the clear span between the walls crossing it at its ends
-    # (their inner faces), else its whole axis length.
+        return None
+    return wa, wb, (nx, ny), gap
+
+
+def _bays(layout, wa, beam_dir, split: bool) -> List[Tuple[float, float]]:
+    """Clear spans along wall ``wa`` (distances from its start point)
+    between the inner faces of the walls crossing it at its ends, split by
+    interior walls running parallel to the beams when ``split``."""
     L = wa.axis_length
 
     def end_face(corner_id, at_end):
@@ -292,11 +290,57 @@ def _beam_course(layout, kind: str, course_of, width: float, height: float,
 
     a0 = end_face(wa.logs[0].start_corner, False)
     a1 = L - end_face(wa.logs[0].end_corner, True)
-    clear = a1 - a0
-    if clear <= width:
+    if not split:
+        return [(a0, a1)]
+    ux, uy = wa.direction
+    cuts = []
+    for c in layout.corners:
+        if c.kind != "tee" or c.wall_out != wa.index:
+            continue
+        iw = layout.walls[c.wall_in]
+        if not iw.logs:
+            continue
+        di = iw.direction
+        if abs(di[0] * beam_dir[1] - di[1] * beam_dir[0]) > 1e-6:
+            continue  # not parallel to the beams: the beams cross it
+        t = (c.point[0] - wa.start[0]) * ux + (c.point[1] - wa.start[1]) * uy
+        hw = max(max(lg.section.u_left, lg.section.u_right) for lg in iw.logs)
+        cuts.append((t - hw, t + hw))
+    out, lo = [], a0
+    for c0, c1 in sorted(cuts):
+        if c1 <= lo or c0 >= a1:
+            continue
+        if c0 > lo:
+            out.append((lo, c0))
+        lo = max(lo, c1)
+    if lo < a1:
+        out.append((lo, a1))
+    return out
+
+
+def _beam_course(layout, kind: str, course_of, width: float, height: float,
+                 spacing: float, ends: str, warnings: List[str],
+                 joint: str = "housed", tail: float = 0.0,
+                 taper: float = JOIST_TAIL_TAPER) -> List[Member]:
+    """Beams across the house between the two ``beam_walls``, centred on a
+    course seam of the first bearing wall chosen by ``course_of(wall)``,
+    evenly spaced in each bay (``_bays``)."""
+    p = layout.params
+    got = _bearing(layout, kind, warnings)
+    if got is None:
+        return []
+    wa, wb, (nx, ny), gap = got
+    ua = wa.direction
+    k = course_of(wa)
+    if k is None:
+        return []
+    z_seam = (wa.logs[k].z + wa.logs[k + 1].z) / 2.0
+    z0, z1 = z_seam - height / 2.0, z_seam + height / 2.0
+    bays = [(t0, t1) for t0, t1 in _bays(layout, wa, (nx, ny), p.split_at_interior)
+            if t1 - t0 > width]
+    if not bays:
         warnings.append(f"no room for {kind}s along wall {wa.index}")
         return []
-    n = max(1, int(round(clear / spacing)))
     ha, hb = wa.logs[0].half_width, wb.logs[0].half_width
     if ends == "axis":
         e0, e1 = 0.0, gap
@@ -311,22 +355,65 @@ def _beam_course(layout, kind: str, course_of, width: float, height: float,
                         f"{width:g} mm wide, {e1 - e0:.0f} mm long {kind}; housed square")
         dove = False
     out = []
-    for i in range(n):
-        t = a0 + (i + 0.5) * clear / n
-        bx, by = wa.start[0] + ua[0] * t, wa.start[1] + ua[1] * t
-        start = (bx + nx * e0, by + ny * e0)
-        if dove:
-            out.append(dovetail_joist(kind, start, (nx, ny), e1 - e0, width, z0, z1,
-                                      t_len, taper, f"{kind} {i + 1}"))
-        else:
-            out.append(box_member(kind, start, (nx, ny), e1 - e0, width, z0, z1,
-                                  f"{kind} {i + 1}",
-                                  "through" if ends == "through" else "housed to the axis"))
+    for a0, a1 in bays:
+        clear = a1 - a0
+        n = max(1, int(round(clear / spacing)))
+        for i in range(n):
+            t = a0 + (i + 0.5) * clear / n
+            bx, by = wa.start[0] + ua[0] * t, wa.start[1] + ua[1] * t
+            start = (bx + nx * e0, by + ny * e0)
+            label = f"{kind} {len(out) + 1}"
+            if dove:
+                out.append(dovetail_joist(kind, start, (nx, ny), e1 - e0, width, z0, z1,
+                                          t_len, taper, label))
+            else:
+                out.append(box_member(kind, start, (nx, ny), e1 - e0, width, z0, z1, label,
+                                      "through" if ends == "through" else
+                                      "housed to the axis"))
+    return out
+
+
+def _boards_on(layout, beams: List[Member], kind: str, thickness: float, width: float,
+               warnings: List[str]) -> List[Member]:
+    """Boards on top of ``beams`` (joists or ceiling beams), running across
+    them along the first bearing wall, side by side from one bearing wall's
+    inner face to the other's, in every bay between the inner faces of the
+    crossing (and, when split, interior) walls. The faces are taken at the
+    widest log of each wall, so the boards stop short of round logs and
+    never touch them (a real floor leaves that gap along the walls too)."""
+    if not beams:
+        return []
+    got = _bearing(layout, kind, warnings)
+    if got is None:
+        return []
+    wa, wb, (nx, ny), gap = got
+    ua = wa.direction
+    z0 = max(b.z_range[1] for b in beams)
+    z1 = z0 + thickness
+
+    def face(w):
+        return max(max(lg.section.u_left, lg.section.u_right) for lg in w.logs)
+
+    lo, hi = face(wa), gap - face(wb)
+    if hi - lo <= 0 or width <= 0 or thickness <= 0:
+        return []
+    m = max(1, int(math.ceil((hi - lo) / width - 1e-9)))
+    step = (hi - lo) / m
+    out = []
+    for a0, a1 in _bays(layout, wa, (nx, ny), layout.params.split_at_interior):
+        if a1 - a0 <= EPS:
+            continue
+        for j in range(m):
+            e = lo + (j + 0.5) * step
+            start = (wa.start[0] + ua[0] * a0 + nx * e, wa.start[1] + ua[1] * a0 + ny * e)
+            out.append(box_member(kind, start, ua, a1 - a0, step, z0, z1,
+                                  f"{kind} {len(out) + 1}", "on the beams"))
     return out
 
 
 def plan_members(layout, warnings: List[str]) -> List[Member]:
-    """Floor joists, ceiling beams and the foundation for ``layout``.
+    """Floor joists (and boards on them), ceiling beams (and boards on
+    them) and the foundation for ``layout``.
 
     Roof deck members (rafters, boards) are planned by ``roof.plan_roof``
     and appended to ``layout.roof.deck``.
@@ -341,9 +428,13 @@ def plan_members(layout, warnings: List[str]) -> List[Member]:
                                 "no floor joists built")
                 return None
             return k
-        out += _beam_course(layout, "joist", floor_course, p.joist_width, p.joist_height,
-                            p.joist_spacing, p.joist_ends, warnings, p.joist_joint,
-                            p.joist_tail_length, p.joist_tail_taper)
+        js = _beam_course(layout, "joist", floor_course, p.joist_width, p.joist_height,
+                          p.joist_spacing, p.joist_ends, warnings, p.joist_joint,
+                          p.joist_tail_length, p.joist_tail_taper)
+        out += js
+        if p.floor_boards:
+            out += _boards_on(layout, js, "floor board", p.floor_board_thickness,
+                              p.floor_board_width, warnings)
     if p.ceiling_beams:
         def ceiling_course(w):
             plain = [lg for lg in w.logs if not lg.gable]
@@ -353,8 +444,12 @@ def plan_members(layout, warnings: List[str]) -> List[Member]:
                                 f"{w.index}; no ceiling beams built")
                 return None
             return k
-        out += _beam_course(layout, "ceiling beam", ceiling_course, p.ceiling_width,
-                            p.ceiling_height, p.ceiling_spacing, "through", warnings)
+        cs = _beam_course(layout, "ceiling beam", ceiling_course, p.ceiling_width,
+                          p.ceiling_height, p.ceiling_spacing, "through", warnings)
+        out += cs
+        if p.ceiling_boards:
+            out += _boards_on(layout, cs, "ceiling board", p.floor_board_thickness,
+                              p.floor_board_width, warnings)
     if p.foundation in ("stones", "wall"):
         out += _foundation(layout, warnings)
     return out

@@ -113,3 +113,30 @@ def test_boards_on_rafters():
     plan = N.plan_notches(lt)
     assert not any(isinstance(x, N.MemberCut) and x.member.kind == "board"
                    for x in plan.all_removals)
+
+
+@pytest.mark.parametrize("deck,boards", [("boards", False), ("rafters", True),
+                                         ("rafters", False)])
+def test_ridge_boards_meet_on_the_ridge(deck, boards):
+    lt = house(roof_deck=deck, rafter_boards=boards, ridge_boards=True)
+    rb = [m for m in lt.roof.deck if m.kind == "ridge board"]
+    assert len(rb) == 2
+    r = lt.roof
+    # the plumb ridge plane is y = 2000 (eaves walls 0 and 2 at y 0 and 4000)
+    faces = [[q for q in m.face] for m in rb]
+    for f in faces:
+        ys = [q[1] for q in f]
+        assert min(abs(y - 2000) for y in ys) < 1e-6
+        assert all((y <= 2000 + 1e-6) for y in ys) or all((y >= 2000 - 1e-6) for y in ys)
+    # the two mitre edges coincide
+    ea = sorted((round(q[1], 6), round(q[2], 6)) for q in faces[0] if abs(q[1] - 2000) < 1e-6)
+    eb = sorted((round(q[1], 6), round(q[2], 6)) for q in faces[1] if abs(q[1] - 2000) < 1e-6)
+    assert ea == eb and len(ea) == 2
+    # bottom on top of the deck: at the ridge, deck top = ridge + board (vertical)
+    t = 35.0 / math.cos(math.radians(r.pitch_deg)) if deck == "boards" or boards else 0.0
+    assert ea[0][1] == pytest.approx(r.ridge_z + t)
+    # along the whole roof
+    for m in rb:
+        assert m.dims[0] == pytest.approx(r.ridge_range[1] - r.ridge_range[0])
+        assert m.volume == pytest.approx(m.dims[0] * (150 * 35 + 0.5 * 35 * 35 * math.tan(
+            math.radians(r.pitch_deg))), rel=1e-6)

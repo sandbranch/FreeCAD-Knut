@@ -970,7 +970,7 @@ def _plan_member_cuts(layout: Layout, plan: NotchPlan) -> None:
     for m in ms:
         for lg in layout.logs:
             # Gable wall logs are cut to the roof planes, below the deck.
-            if m.kind in ("rafter", "board") and lg.wall in gables:
+            if m.kind in ("rafter", "board", "ridge board") and lg.wall in gables:
                 continue
             if member_hits_log(m, lg):
                 plan.removals.setdefault(key(lg), []).append(MemberCut(m))

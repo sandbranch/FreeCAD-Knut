@@ -478,6 +478,20 @@ class LogParams:
     ceiling_width: float = 150.0
     ceiling_height: float = 200.0
     ceiling_spacing: float = 800.0
+    #: Boards on top of the floor joists / ceiling beams, running across
+    #: them (along the first bearing wall) between the walls' inner faces.
+    floor_boards: bool = False
+    ceiling_boards: bool = False
+    floor_board_thickness: float = 35.0
+    floor_board_width: float = 150.0
+    #: Interior walls parallel to the joists/beams split their bays: the
+    #: joists, beams and boards are laid out in each bay between the wall
+    #: faces instead of running through the interior wall.
+    split_at_interior: bool = False
+    #: Ridge boards (*nockbrädor*): one board along the ridge on each roof
+    #: face, on top of the deck, mitred at the ridge.
+    ridge_boards: bool = False
+    ridge_board_width: float = 150.0
     #: Foundation under the walls: ``"none"``, ``"stones"`` (corner stones
     #: under every corner) or ``"wall"`` (a continuous foundation wall).
     foundation: str = "none"

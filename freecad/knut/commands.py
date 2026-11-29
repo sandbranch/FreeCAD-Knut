@@ -39,9 +39,11 @@ class KnutHouseCommand:
     def GetResources(self):
         return {"Pixmap": ICON, "MenuText": "Knut house",
                 "ToolTip": "A complete small log cabin: Nordic knut corners, hewn sill, a door "
-                "and two windows with bucks, log gables with purlins and roof boards, floor "
-                "joists, corner stones. Asks for length, width, log count, diameter and roof "
-                "pitch; everything stays editable in the properties"}
+                "and two windows with bucks, log gables with purlins, roof and ridge boards, "
+                "floor joists and boards, ceiling beams and boards, corner stones, optionally "
+                "an interior wall with a door. Asks for length, width, log count, diameter, "
+                "roof pitch and the interior wall; everything stays editable in the "
+                "properties"}
 
     def IsActive(self):
         return True
@@ -79,6 +81,8 @@ class KnutHouseCommand:
             b.setValue(val)
             form.addRow(label, b)
             boxes[key] = b
+        inner = QtGui.QCheckBox()
+        form.addRow("Interior wall with a door", inner)
         bb = QtGui.QDialogButtonBox(QtGui.QDialogButtonBox.Ok | QtGui.QDialogButtonBox.Cancel)
         bb.accepted.connect(d.accept)
         bb.rejected.connect(d.reject)
@@ -86,6 +90,7 @@ class KnutHouseCommand:
         if not d.exec_():
             return None
         out = {k: b.value() for k, b in boxes.items()}
+        out["interior_wall"] = inner.isChecked()
         # Course height for the diameter: ILBA window as for the default 235/250.
         out["course_height"] = round(out["diameter"] * 0.94, 1)
         return out

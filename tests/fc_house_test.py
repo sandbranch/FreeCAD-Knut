@@ -7,6 +7,7 @@ log list and BTLx export.
 Run: flatpak run --command=FreeCADCmd org.freecad.FreeCAD tests/fc_house_test.py
 Output: tests/out/fc_house_test.txt; success ends with KNUT_HOUSE_OK.
 """
+import math
 import os
 import sys
 import time
@@ -41,8 +42,20 @@ try:
           "walls, roof, members and bucks objects")
     check(all(lg.sill for w in lay.walls for lg in w.logs[:1]), "every wall starts on a sill")
     check(lay.roof.purlins and any(lg.gable for lg in lay.logs), "gables and purlins")
-    check(any(m.kind == "joist" for m in lay.members) and
-          any(m.kind == "foundation" for m in lay.members), "joists and corner stones")
+    kinds = {m.kind for m in lay.members} | {m.kind for m in lay.roof.deck}
+    check({"joist", "floor board", "ceiling beam", "ceiling board", "foundation", "board",
+           "ridge board"} <= kinds, f"joists, floor, ceiling, stones, roof and ridge boards "
+          f"{sorted(kinds)}")
+    fb = [m for m in lay.members if m.kind == "floor board"]
+    cb = [m for m in lay.members if m.kind == "ceiling board"]
+    jt = max(m.z_range[1] for m in lay.members if m.kind == "joist")
+    ct = max(m.z_range[1] for m in lay.members if m.kind == "ceiling beam")
+    check(all(abs(m.z_range[0] - jt) < 1e-6 for m in fb) and
+          all(abs(m.z_range[0] - ct) < 1e-6 for m in cb),
+          "floor boards on the joists, ceiling boards on the ceiling beams")
+    area = sum(m.volume for m in fb) / ws.FloorBoardThickness.Value
+    log(f"floor area {area / 1e6:.2f} m2")
+    check(area > 0.85 * 4750 * 3750, "the floor covers the room")
     # The door stands on the threshold log (course 1, the second log): the
     # opening starts at the underside of the log above it.
     res = features.openings_for(ws, lay)
@@ -61,6 +74,21 @@ try:
           "the threshold log runs on under the door")
     js = [m for m in lay.members if m.kind == "joist"]
     check(max(m.z_range[1] for m in js) < z0, "the threshold stands above the floor joists")
+    ftop = max(m.z_range[1] for m in fb)
+    check(ftop <= z0 + 1e-6, f"floor top {ftop:.0f} not above the door sill {z0:.0f}")
+    # Ridge boards: wood just above the ridge between the faces' mitre.
+    rp = lay.roof
+    mid = (rp.ridge_range[0] + rp.ridge_range[1]) / 2
+    rb = [m for m in lay.roof.deck if m.kind == "ridge board"]
+    check(len(rb) == 2, "two ridge boards")
+    ex, ey = rp.ridge_dir
+    px, py = rp.planes[0].point
+    # the ridge line: midway between the eaves axes (walls 0 and 2)
+    q = (px + ex * (mid - 0.0), 2000.0, rp.ridge_z + ws.BoardThickness.Value /
+         math.cos(math.radians(rp.pitch_deg)) + 5.0)
+    mo = features.members_of(ws)
+    check(any(U.inside(s, q) for s in features.roof_of(ws).Shape.Solids),
+          f"wood 5 mm above the deck at the ridge {tuple(round(v) for v in q)}")
     for o in res:
         need = float(ws.SettlingAllowance) / 100 * o.height
         check(o.settling >= need - 0.5 and o.buck > 0 and o.slot_width > 0,
@@ -95,7 +123,8 @@ try:
     rows = features.log_list(ws)
     kinds = {r.kind for r in rows}
     check({"sill", "half sill", "log", "gable log", "purlin", "joist", "board",
-           "buck"} <= kinds, f"log list kinds {sorted(kinds)}")
+           "buck", "floor board", "ceiling beam", "ceiling board",
+           "ridge board"} <= kinds, f"log list kinds {sorted(kinds)}")
     parts = features.btlx_parts(ws)
     path = os.path.join(U.OUT, "knut_house.btlx")
     features.export_btlx(ws, path, parts)
@@ -138,6 +167,35 @@ try:
     check([o.WallIndex for o in ws.Openings] == [0, 2, 1],
           "no room beside the door: the window moves to the back wall")
     pieces, plan, lay = U.house_check(log, "small house 3.6 x 3.0, D 220", ws)
+    App.closeDocument(doc.Name)
+    # With the interior wall: a cross wall rising into the roof as a gable,
+    # a door in it, the floor laid in two bays.
+    doc = App.newDocument("Interior")
+    ws = features.make_knut_house(interior_wall=True, doc=doc)
+    log("interior house warnings", list(ws.Warnings))
+    check(all("KNL-002" in w for w in ws.Warnings), "interior house: only the KNL-002 note")
+    check([o.WallIndex for o in ws.Openings] == [0, 0, 1, 4] and
+          ws.Openings[3].Kind == "Door", "door, window in the far room, gable window, "
+          "interior door")
+    pieces, plan, lay = U.house_check(log, "interior wall house", ws)
+    xi = lay.walls[4].start[0]
+    hw = max(lg.half_width for lg in lay.walls[4].logs)
+    ms = [m for m in lay.members if m.kind in ("joist", "floor board", "ceiling beam",
+                                                "ceiling board")]
+    check(all(max(p[0] for p in m.points) <= xi - hw + 1e-6 or
+              min(p[0] for p in m.points) >= xi + hw - 1e-6 for m in ms),
+          "joists, beams and boards stop at the interior wall's faces")
+    check(any(lg.gable for lg in lay.walls[4].logs), "the interior wall rises as a gable")
+    res = features.openings_for(ws, lay)
+    d4 = res[3]
+    logs4 = [lg for lg in lay.walls[4].logs if not lg.gable]
+    fl = max(m.z_range[1] for m in lay.members if m.kind == "floor board")
+    z4 = lay.params.base + d4.sill
+    check(z4 >= fl - 1e-6 and any(abs(z4 - lg.bottom) < 1e-6 for lg in logs4),
+          f"interior door sill {z4:.0f} on a log edge above the floor {fl:.0f}")
+    x, y = xi, d4.offset + d4.width / 2
+    check(not any(U.inside(s, (x, y, z4 + 500)) for v in pieces.values() for s in v),
+          "the interior doorway is open")
     App.closeDocument(doc.Name)
     log("KNUT_HOUSE_OK")
 except Exception:

@@ -519,6 +519,43 @@ def _plan_deck(layout, params, roof: Roof, warnings: List[str]) -> None:
                                     "on the purlins"))
     if params.roof_deck == "rafters" and getattr(params, "rafter_boards", False):
         _boards_on_rafters(layout, params, roof, d_ridge_a, xy, s0, s1)
+    if getattr(params, "ridge_boards", False):
+        top = params.board_thickness / cos_p if (
+            params.roof_deck == "boards" or getattr(params, "rafter_boards", False)) else 0.0
+        _ridge_boards(params, roof, d_ridge_a, xy, s0, s1, top)
+
+
+def _ridge_boards(params, roof: Roof, d_ridge_a, xy, s0, s1, top: float) -> None:
+    """Ridge boards (*nockbrädor*): on each roof face one board
+    ``board_thickness`` thick and ``ridge_board_width`` wide (up the slope)
+    along the whole roof length, lying on top of the deck (``top`` above
+    the roof plane, vertically) and cut plumb at the ridge, so the two meet
+    on the vertical plane through the ridge and close the joint between the
+    two deck faces. Sizes are chosen: the sources read here only show
+    boards or poles hung over the ridge to hold the cover (Andersson 2016
+    Figs. 6.8, 6.9: "Stoppbräda ... hängslad över nocken").
+    """
+    from .members import Member
+
+    ex, ey = roof.ridge_dir
+    cos_p = math.cos(math.radians(roof.pitch_deg))
+    t = params.board_thickness
+    w = params.ridge_board_width
+    length = s1 - s0
+    for p in roof.planes:
+        d_r = d_ridge_a if p is roof.planes[0] else roof.span - d_ridge_a
+        k = math.sqrt(1.0 + p.slope * p.slope)
+        nv = (-p.slope * p.normal[0] / k, -p.slope * p.normal[1] / k, 1.0 / k)
+        d0 = d_r - w * cos_p
+        a, b = xy(p, s0, d0), xy(p, s0, d_r)
+        A = (a[0], a[1], p.z0 + p.slope * d0 + top)
+        P = (b[0], b[1], p.z0 + p.slope * d_r + top)
+        Ad = tuple(A[j] + nv[j] * t for j in range(3))
+        # top face line meets the plumb plane through the ridge
+        Q = (b[0], b[1], Ad[2] + p.slope * (p.d_at(*b) - p.d_at(Ad[0], Ad[1])))
+        roof.deck.append(Member("ridge board", (A, P, Q, Ad), (ex * length, ey * length, 0.0),
+                                f"ridge board over wall {p.eaves_wall}",
+                                (length, w, t), "mitred at the ridge"))
 
 
 def _boards_on_rafters(layout, params, roof: Roof, d_ridge_a, xy, s0, s1) -> None:

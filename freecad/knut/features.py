@@ -286,6 +286,12 @@ class LogWallSet:
         _add(obj, P + "Bool", "RafterBoards", "Roof",
              "With rafters: roof boards (tro) on top of them, running along the ridge "
              "(Sjömar 1988 p. 161: on rafter roofs the boards lie along the house)", False)
+        _add(obj, P + "Bool", "RidgeBoards", "Roof",
+             "Ridge boards (nockbrädor) along the ridge on top of the deck, one per roof "
+             "face, cut plumb where they meet over the ridge; BoardThickness thick (size "
+             "chosen)", False)
+        _add(obj, P + "Length", "RidgeBoardWidth", "Roof",
+             "Ridge board width up the slope (chosen)", 150.0)
         _add(obj, P + "Enumeration", "RoofDeck", "Roof",
              "Roof deck as separate solids. Boards: reistro from the eaves to the ridge "
              "on the purlins, let into the eaves log where it stands proud. Rafters: "
@@ -338,6 +344,24 @@ class LogWallSet:
         _add(obj, P + "Length", "CeilingHeight", "Floor", "Ceiling beam depth (chosen)", 200.0)
         _add(obj, P + "Length", "CeilingSpacing", "Floor",
              "Largest ceiling beam centre distance (chosen)", 800.0)
+        _add(obj, P + "Bool", "FloorBoards", "Floor",
+             "Floor boards on top of the floor joists, across them, between the walls' "
+             "inner faces (Andersson 2016 pp. 70 to 71, the reference floor: "
+             "'golvbrädorna ... är spikade på golvåsarna')", False)
+        _add(obj, P + "Bool", "CeilingBoards", "Floor",
+             "Boards on top of the ceiling beams (the ceiling, and the loft floor)", False)
+        _add(obj, P + "Length", "FloorBoardThickness", "Floor",
+             "Floor and ceiling board thickness (chosen: the roof boards' 35 mm)", 35.0)
+        _add(obj, P + "Length", "FloorBoardWidth", "Floor",
+             "Largest floor and ceiling board width (chosen)", 150.0)
+        new_split = "SplitAtInteriorWalls" not in obj.PropertiesList
+        _add(obj, P + "Bool", "SplitAtInteriorWalls", "Floor",
+             "Interior walls running parallel to the joists and ceiling beams split the "
+             "floor into bays: joists, beams and boards are laid out in each bay between "
+             "the wall faces instead of running through the interior wall", True)
+        if new_split and getattr(self, "_restoring", False):
+            # Files saved before this property: joists kept their even spacing.
+            obj.SplitAtInteriorWalls = False
         _add(obj, P + "Enumeration", "Foundation", "Floor",
              "Foundation below the base plane. Corner stones under every corner (Sjömar "
              "1988 p. 86); foundation wall under every wall, its outer face set back from "
@@ -475,6 +499,13 @@ def params_for(obj):
         ceiling_width=_val(obj, "CeilingWidth", 150.0),
         ceiling_height=_val(obj, "CeilingHeight", 200.0),
         ceiling_spacing=_val(obj, "CeilingSpacing", 800.0),
+        floor_boards=bool(getattr(obj, "FloorBoards", False)),
+        ceiling_boards=bool(getattr(obj, "CeilingBoards", False)),
+        floor_board_thickness=_val(obj, "FloorBoardThickness", 35.0),
+        floor_board_width=_val(obj, "FloorBoardWidth", 150.0),
+        split_at_interior=bool(getattr(obj, "SplitAtInteriorWalls", False)),
+        ridge_boards=bool(getattr(obj, "RidgeBoards", False)),
+        ridge_board_width=_val(obj, "RidgeBoardWidth", 150.0),
         joist_joint=JOIST_JOINT_LABELS.get(getattr(obj, "JoistJoint", ""), "housed"),
         joist_tail_length=_val(obj, "JoistTailLength", 0.0),
         joist_tail_taper=_val(obj, "JoistTailTaper", 25.4),
@@ -1246,29 +1277,46 @@ def _first_course_above(lay, wall, height):
 
 
 def make_knut_house(length=5000.0, width=4000.0, log_count=12, diameter=250.0,
-                    course_height=235.0, pitch=27.0, doc=None, **params):
+                    course_height=235.0, pitch=27.0, interior_wall=False, doc=None,
+                    **params):
     """A small cabin: Nordic knut corners, a hewn sill, a door standing on
-    the second log (the threshold log) and two windows with bucks, log gables on the
-    short walls with seam purlins and reistro, dovetailed floor joists
-    across the short span and corner stones.
+    the second log (the threshold log) and two windows with bucks, log
+    gables on the short walls with seam purlins, reistro and ridge boards,
+    dovetailed floor joists with floor boards, ceiling beams under the top
+    log with ceiling boards, and corner stones. ``interior_wall`` adds a
+    log cross wall parallel to the gables, rising into the roof as a gable
+    under the purlins (Sjömar p. 152), with a door in its middle.
 
     Walls run counter-clockwise from the origin: 0 (front, ``length``), 1
-    (right gable), 2 (back), 3 (left gable). Openings are placed on log
-    edges from the layout (sill and head on course lines) with a 3 %
-    settling space above the frame. Further ``params`` override wall set
-    properties (e.g. ``NotchType``). Returns the wall set.
+    (right gable), 2 (back), 3 (left gable), 4 (the interior wall). Openings
+    are tied to a corner or a wall's centre and to courses (sill and head
+    on log edges) with a 3 % settling space above the frame, so they follow
+    edits. Further ``params`` override wall set properties (e.g.
+    ``NotchType``). Returns the wall set.
     """
     doc = doc or App.ActiveDocument or App.newDocument("KnutHouse")
     from .layout import rectangle as _rect
 
+    clear = notches.ILBA_OPENING_CLEARANCE + diameter / 2.0
+    door_end = 1200.0 + 900.0
+    interior = ()
+    xi = None
+    if interior_wall:
+        xi = max(length / 2.0, door_end + clear + 100.0)
+        if length - xi < 600.0:
+            raise ValueError(f"a {length:.0f} mm long house has no room for an interior "
+                             "wall beside the front door")
+        interior = (((xi, 0.0), (xi, width)),)
     kw = dict(LogCount=int(log_count), Diameter=diameter, CourseHeight=course_height,
               NotchType="Nordic knut (rundknut)",
               SillType="Hewn trapezoid (Sjömar Fig. 42)",
               GableWalls=[1, 3], RoofPitch=pitch, RoofDeck="Boards on purlins (reistro)",
-              BeamWalls=[0, 2], FloorJoists=True,
-              JoistJoint="Dovetail (laxstjärt, Jonsson 2021)", Foundation="Corner stones")
+              RidgeBoards=True, BeamWalls=[0, 2], FloorJoists=True, FloorBoards=True,
+              JoistJoint="Dovetail (laxstjärt, Jonsson 2021)", CeilingBeams=True,
+              CeilingBoards=True, Foundation="Corner stones",
+              InteriorGables=bool(interior_wall))
     kw.update(params)
-    ws = make_wall_set(_rect(length, width), doc=doc, **kw)
+    ws = make_wall_set(_rect(length, width), doc=doc, interior=interior, **kw)
     ws.Label = "KnutHouse"
     lay = layout_for(ws)
     slot, slot_depth, buck = 38.0, 100.0, 50.0  # Gott's spline slot; buck flange
@@ -1285,17 +1333,27 @@ def make_knut_house(length=5000.0, width=4000.0, log_count=12, diameter=250.0,
 
     add("Door", 0, "Start corner", 1200.0, 900.0, THRESHOLD_COURSE + 1, 1950.0)
     # Front window beside the door if it keeps ILBA 5.F's clearance (25.4 cm +
-    # D/2 from the corner), else centred in the back wall.
-    clear = notches.ILBA_OPENING_CLEARANCE + diameter / 2.0
-    if length - 1200.0 - 1000.0 >= 1200.0 + 900.0 + 600.0:
+    # D/2 from the corner and from the interior wall), else in the back wall.
+    if xi is not None:
+        if length - xi >= 2 * clear + 1000.0:  # centred in the far room
+            wall, anchor, off = 0, "End corner", (length - xi) / 2.0 - 500.0
+        else:  # back wall, centred in the near room (wall 2 starts at x = length)
+            wall, anchor, off = 2, "Start corner", length - xi / 2.0 - 500.0
+    elif length - 1200.0 - 1000.0 >= door_end + 600.0:
         wall, anchor, off = 0, "End corner", 1200.0
-    elif 1200.0 + 900.0 + 600.0 + 1000.0 <= length - clear:
-        wall, anchor, off = 0, "Start corner", 1200.0 + 900.0 + 600.0
+    elif door_end + 600.0 + 1000.0 <= length - clear:
+        wall, anchor, off = 0, "Start corner", door_end + 600.0
     else:
         wall, anchor, off = 2, "Wall centre", 0.0
     k = _first_course_above(lay, wall, 800.0)
     add("Window", wall, anchor, off, 1000.0, k, 1000.0)
     k1 = _first_course_above(lay, 1, 800.0)
     add("Window", 1, "Wall centre", 0.0, 1000.0, k1, 1000.0)
+    if xi is not None:
+        # Interior door: on the first log above the floor boards, centred.
+        floor = max((m.z_range[1] for m in lay.members if m.kind == "floor board"),
+                    default=lay.params.base)
+        k4 = _first_course_above(lay, 4, floor - lay.params.base)
+        add("Door", 4, "Wall centre", 0.0, 800.0, k4, 1900.0)
     doc.recompute()
     return ws

@@ -159,7 +159,8 @@ def log_rows(layout: Layout, plan: NotchPlan) -> List[LogRow]:
 #: ``LogRow.wall`` of members (joists, beams, rafters, boards, bucks).
 MEMBER_WALL = -2
 #: Marks of member rows by kind.
-MEMBER_MARKS = {"joist": "J", "ceiling beam": "B", "rafter": "R", "board": "T", "buck": "K"}
+MEMBER_MARKS = {"joist": "J", "ceiling beam": "B", "rafter": "R", "board": "T", "buck": "K",
+                "floor board": "F", "ceiling board": "C", "ridge board": "N"}
 
 
 def _poly_area(poly) -> float:

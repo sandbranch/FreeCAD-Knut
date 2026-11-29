@@ -625,6 +625,14 @@ def member_part(m, name: str) -> Tuple[Part, list, List[str]]:
         # boards on the rafters: along the ridge, square sawn, square ends
         f = [Vec.of(p) for p in m.face]
         return _part_from_points(name, pts, Vec.of(m.extrude), f[3] - f[0]), procs, skipped
+    if m.kind == "ridge board":
+        # along the ridge, Y across the board's thickness, cut plumb at the ridge
+        f = [Vec.of(p) for p in m.face]
+        part = _part_from_points(name, pts, Vec.of(m.extrude), f[3] - f[0])
+        h = Vec(f[1].x - f[0].x, f[1].y - f[0].y, 0.0).normalized()
+        _jack(part, max(pts, key=lambda p: p.dot(h)), h, "plumb cut at the ridge", procs,
+              skipped, "ridge mitre")
+        return part, procs, skipped
     if m.kind in ("rafter", "board"):
         f = [Vec.of(p) for p in m.face]
         X = (f[1] - f[0]).normalized()  # up the slope
