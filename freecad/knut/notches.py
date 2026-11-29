@@ -389,10 +389,98 @@ class Opening:
     settling: float = 0.0
     #: Buck / T-beitski flange thickness at each jamb (0: no buck solids).
     buck: float = 0.0
+    #: What ``offset`` is measured from: ``"start"`` (the wall's start
+    #: point, to the near jamb), ``"end"`` (the wall's end point back to the
+    #: far jamb) or ``"centre"`` (the opening's centre from the wall's
+    #: middle, positive towards the end). Resolved by :func:`resolve_opening`.
+    anchor: str = "start"
+    #: Course-relative height (>= 0 to use): the opening starts at the
+    #: underside of non-gable course ``sill_course`` and the logs are sawn
+    #: up to the top of course ``head_course``; ``sill``/``height`` are then
+    #: derived. With ``settling_rate`` >= 0 (percent) the frame is
+    #: ``cut / (1 + rate)``, otherwise ``cut - settling``.
+    sill_course: int = -1
+    head_course: int = -1
+    settling_rate: float = -1.0
+    #: Warnings from :func:`resolve_opening`, reported by the planner.
+    notes: Tuple[str, ...] = ()
 
     @property
     def cut_height(self) -> float:
         return self.height + max(0.0, self.settling)
+
+    @property
+    def resolved(self) -> bool:
+        return (self.anchor == "start" and self.sill_course < 0 and self.head_course < 0
+                and self.settling_rate < 0)
+
+
+#: Opening anchors (``Opening.anchor``).
+ANCHOR_START, ANCHOR_END, ANCHOR_CENTRE = "start", "end", "centre"
+
+
+def resolve_opening(layout: Layout, op: Opening) -> Opening:
+    """``op`` with its position in absolute wall terms (offset from the
+    wall's start point, sill and frame height above the base), computed
+    from the current layout, so openings tied to a corner, the wall's
+    middle or to courses follow edits of the wall length, course height and
+    log count. Anything that no longer fits is clamped and reported in
+    ``notes``; the planner adds the usual fit checks on the result."""
+    if op.resolved or not 0 <= op.wall < len(layout.walls):
+        return op
+    from dataclasses import replace
+
+    label = op.name or f"opening in wall {op.wall}"
+    notes = list(op.notes)
+    wall = layout.walls[op.wall]
+    L = wall.axis_length
+    if op.anchor == ANCHOR_END:
+        offset = L - op.offset - op.width
+    elif op.anchor == ANCHOR_CENTRE:
+        offset = (L - op.width) / 2.0 + op.offset
+    else:
+        offset = op.offset
+    sill, height, settling = op.sill, op.height, op.settling
+    logs = [lg for lg in wall.logs if not lg.gable]
+    base = layout.params.base
+    if logs and (op.sill_course >= 0 or op.head_course >= 0):
+        n = len(logs)
+
+        def course(k, what):
+            if k > n - 1:
+                notes.append(f"{label}: {what} course {k} no longer exists (the wall has "
+                             f"{n} courses, 0 to {n - 1}); using course {n - 1}")
+                return n - 1
+            return k
+
+        if op.sill_course >= 0:
+            ks = course(op.sill_course, "sill")
+            sill = logs[ks].bottom - base
+        if op.head_course >= 0:
+            kh = course(op.head_course, "head")
+            if op.sill_course >= 0 and kh < ks:
+                notes.append(f"{label}: head course {kh} is below sill course {ks}; "
+                             f"using course {ks}")
+                kh = ks
+            cut = logs[kh].top - base - sill
+            if cut <= 0:
+                notes.append(f"{label}: head course {kh} is not above the sill")
+            elif op.settling_rate >= 0:
+                height = cut / (1.0 + op.settling_rate / 100.0)
+                settling = cut - height
+            else:
+                settling = min(max(0.0, op.settling), cut)
+                height = cut - settling
+                if height <= 0:
+                    notes.append(f"{label}: settling space {op.settling:.0f} mm fills the "
+                                 f"{cut:.0f} mm between sill and head course")
+        elif op.settling_rate >= 0:
+            settling = op.settling_rate / 100.0 * height
+    elif op.settling_rate >= 0:
+        settling = op.settling_rate / 100.0 * height
+    return replace(op, offset=offset, sill=sill, height=height, settling=settling,
+                   anchor=ANCHOR_START, sill_course=-1, head_course=-1,
+                   settling_rate=-1.0, notes=tuple(notes))
 
 
 @dataclass(frozen=True)
@@ -862,7 +950,7 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
         _plan_roof_cuts(layout, plan)
     _plan_member_cuts(layout, plan)
     for op in openings:
-        _plan_opening(layout, plan, op)
+        _plan_opening(layout, plan, resolve_opening(layout, op))
     return plan
 
 
@@ -955,6 +1043,7 @@ def opening_bucks(layout: Layout, op: Opening):
     (KNL-002 7.3: "Beitski må monteres med tilstrekkelig synkemonn"). Both
     lie inside wood the logs gave up, so they cannot overlap any log.
     """
+    op = resolve_opening(layout, op)
     if op.buck <= 0 or not 0 <= op.wall < len(layout.walls):
         return []
     wall = layout.walls[op.wall]
@@ -992,6 +1081,7 @@ def _plan_opening(layout: Layout, plan: NotchPlan, op: Opening) -> None:
     if op.width <= 0 or op.height <= 0:
         plan.warnings.append(f"{label}: width and height must be positive; ignored")
         return
+    plan.warnings.extend(op.notes)
     wall = layout.walls[op.wall]
     base = layout.params.base
     a0, a1 = op.offset, op.offset + op.width
@@ -1021,6 +1111,10 @@ def _plan_opening(layout: Layout, plan: NotchPlan, op: Opening) -> None:
             "wall's centreline (5.F)")
     if z1 > wall.top + EPS or z0 < base - EPS:
         plan.warnings.append(f"{label}: extends above the wall top or below its base")
+    elif not any(lg.bottom >= z1 - EPS for lg in wall.logs if not lg.gable):
+        plan.warnings.append(
+            f"{label}: no whole log is left above the opening (its head is at "
+            f"{z1 - base:.0f} mm, the top log starts lower); the wall is cut to its top")
     hw = op.slot_width / 2.0
     for lg in wall.logs:
         if lg.top <= z0 + EPS or lg.bottom >= z1 - EPS:

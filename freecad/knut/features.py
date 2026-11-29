@@ -509,27 +509,38 @@ def notch_code(obj):
     return NOTCH_LABELS.get(obj.NotchType, notches.NOTCH_NONE)
 
 
-def openings_for(obj):
-    out = []
-    for o in getattr(obj, "Openings", []) or []:
-        if is_type(o, LogOpening):
-            out.append(opening_data(obj, o))
-    return out
+def openings_for(obj, lay=None):
+    """Every opening of ``obj`` as a resolved ``notches.Opening`` (offset from
+    the wall start, absolute sill and frame height for the current layout)."""
+    ops = [o for o in getattr(obj, "Openings", []) or [] if is_type(o, LogOpening)]
+    if not ops:
+        return []
+    lay = lay or layout_for(obj)
+    return [notches.resolve_opening(lay, opening_data(obj, o)) for o in ops]
+
+
+#: LogOpening Anchor labels -> notches.ANCHOR_* codes.
+ANCHOR_LABELS = {"Start corner": notches.ANCHOR_START,
+                 "End corner": notches.ANCHOR_END,
+                 "Wall centre": notches.ANCHOR_CENTRE}
 
 
 def opening_data(wall_set, o):
-    """``notches.Opening`` for a LogOpening object of ``wall_set``."""
-    h = o.Height.Value
+    """``notches.Opening`` for a LogOpening object of ``wall_set``, as
+    stored (anchor and courses not yet resolved against the layout)."""
+    rate = -1.0
     if getattr(o, "AutoSettling", False):
-        settle = float(getattr(wall_set, "SettlingAllowance", 3.0)) / 100.0 * h
-    else:
-        settle = o.SettlingSpace.Value if hasattr(o, "SettlingSpace") else 0.0
+        rate = float(getattr(wall_set, "SettlingAllowance", 3.0))
     return notches.Opening(
         wall=o.WallIndex, offset=o.Offset.Value, width=o.Width.Value,
-        sill=o.SillHeight.Value, height=h,
+        sill=o.SillHeight.Value, height=o.Height.Value,
         slot_width=o.SlotWidth.Value, slot_depth=o.SlotDepth.Value,
-        name=o.Label, settling=settle,
-        buck=o.BuckThickness.Value if hasattr(o, "BuckThickness") else 0.0)
+        name=o.Label, settling=o.SettlingSpace.Value if hasattr(o, "SettlingSpace") else 0.0,
+        buck=o.BuckThickness.Value if hasattr(o, "BuckThickness") else 0.0,
+        anchor=ANCHOR_LABELS.get(getattr(o, "Anchor", ""), notches.ANCHOR_START),
+        sill_course=int(getattr(o, "SillCourse", -1)),
+        head_course=int(getattr(o, "HeadCourse", -1)),
+        settling_rate=rate)
 
 
 def notch_plan_for(obj, lay=None):
@@ -539,7 +550,7 @@ def notch_plan_for(obj, lay=None):
                                 neck_width_factor=float(obj.NeckWidthFactor),
                                 notch_gap=obj.NotchGap.Value,
                                 dovetail_slope=obj.DovetailSlope.Value,
-                                openings=openings_for(obj),
+                                openings=openings_for(obj, lay),
                                 inhak_depth=obj.InhakDepth.Value)
 
 
@@ -673,6 +684,8 @@ class LogRoof:
 # --------------------------------------------------------------------------
 
 OPENING_KINDS = ["Door", "Window", "Opening"]
+OFFSET_DOC = ("Position along the wall axis, measured as Anchor says (default: from the "
+              "wall's start point to the near side of the opening)")
 
 
 class LogOpening:
@@ -694,15 +707,34 @@ class LogOpening:
         _add(obj, P + "Enumeration", "Kind", "Opening", "Door, window or plain opening")
         _set_enum(obj, "Kind", OPENING_KINDS, "Window")
         _add(obj, P + "Integer", "WallIndex", "Opening", "Plan segment (wall) index", 0)
-        _add(obj, P + "Length", "Offset", "Opening",
-             "From the wall's start point (plan corner) along its axis to the near side "
-             "of the opening", 1000.0)
+        _add(obj, P + "Enumeration", "Anchor", "Opening",
+             "What Offset is measured from, so the opening follows wall length edits: "
+             "Start corner (wall start point to the near jamb), End corner (wall end "
+             "point back to the far jamb), Wall centre (wall middle to the opening's "
+             "centre, positive towards the end)")
+        _set_enum(obj, "Anchor", list(ANCHOR_LABELS), "Start corner")
+        if "Offset" in obj.PropertiesList and \
+                obj.getTypeIdOfProperty("Offset") == "App::PropertyLength":
+            # Files before anchors stored a non-negative Length; a centre
+            # anchor needs negative offsets. Same value, new type.
+            v = obj.Offset.Value
+            obj.removeProperty("Offset")
+            _add(obj, P + "Distance", "Offset", "Opening", OFFSET_DOC, v)
+        _add(obj, P + "Distance", "Offset", "Opening", OFFSET_DOC, 1000.0)
         _add(obj, P + "Length", "Width", "Opening", "Opening width", 900.0)
+        _add(obj, P + "Integer", "SillCourse", "Opening",
+             "-1: use SillHeight. Otherwise the opening starts at the underside of this "
+             "course (0 = sill log), so it stays on a log edge when the course height or "
+             "log count changes", -1)
+        _add(obj, P + "Integer", "HeadCourse", "Opening",
+             "-1: use Height. Otherwise the logs are sawn up to the top of this course "
+             "and the frame height is that minus the settling space", -1)
         _add(obj, P + "Length", "SillHeight", "Opening",
-             "Bottom of the opening above the base plane (0 for a door)", 800.0)
+             "Bottom of the opening above the base plane (0 for a door); ignored when "
+             "SillCourse >= 0", 800.0)
         _add(obj, P + "Length", "Height", "Opening",
              "Frame height: the bucks run this high; the logs are sawn to Height + "
-             "SettlingSpace", 1200.0)
+             "SettlingSpace. Ignored when HeadCourse >= 0", 1200.0)
         _add(obj, P + "Length", "SettlingSpace", "Opening",
              "Space left above the frame for the logs to settle into (ILBA 5.A). Used "
              "when AutoSettling is off", 0.0)
@@ -737,8 +769,11 @@ class LogOpening:
 
 def make_opening(wall_set, wall=0, offset=1000.0, width=900.0, sill=800.0, height=1200.0,
                  kind="Window", slot_width=0.0, slot_depth=0.0, recompute=True,
-                 settling=0.0, auto_settling=False, buck=0.0):
-    """Add an opening to ``wall_set`` (outside recompute) and return it."""
+                 settling=0.0, auto_settling=False, buck=0.0, anchor="Start corner",
+                 sill_course=-1, head_course=-1):
+    """Add an opening to ``wall_set`` (outside recompute) and return it.
+    ``anchor`` is an ``ANCHOR_LABELS`` key; ``sill_course``/``head_course``
+    >= 0 tie the sill and head to courses instead of ``sill``/``height``."""
     doc = wall_set.Document
     o = doc.addObject("App::FeaturePython", "LogOpening")
     LogOpening(o)
@@ -753,6 +788,9 @@ def make_opening(wall_set, wall=0, offset=1000.0, width=900.0, sill=800.0, heigh
     o.SettlingSpace = settling
     o.AutoSettling = auto_settling
     o.BuckThickness = buck
+    o.Anchor = anchor
+    o.SillCourse = int(sill_course)
+    o.HeadCourse = int(head_course)
     o.Label = f"{kind}{len(wall_set.Openings)}"
     if App.GuiUp:
         ViewProviderOpening(o.ViewObject)
@@ -796,7 +834,7 @@ class LogBucks:
         shapes = []
         if obj.WallSet:
             lay = layout_for(obj.WallSet)
-            for op in openings_for(obj.WallSet):
+            for op in openings_for(obj.WallSet, lay):
                 for poly, z0, z1 in notches.opening_bucks(lay, op):
                     vs = [App.Vector(x, y, z0) for x, y in poly]
                     face = Part.Face(Part.makePolygon(vs + [vs[0]]))
@@ -1071,7 +1109,7 @@ def log_list(wall_set):
                 s += [(p - start).dot(d) for p in e.discretize(24)]
         row.stock_length = (max(s) - min(s)) if s else 0.0
     # Joists, ceiling beams, rafters, roof boards and bucks: never cut.
-    rows += cutlist.member_rows(lay, openings_for(wall_set))
+    rows += cutlist.member_rows(lay, openings_for(wall_set, lay))
     return rows
 
 
@@ -1158,7 +1196,7 @@ def btlx_parts(wall_set):
             s = [(p - start).dot(d) for e in sol.Edges for p in e.discretize(24)]
             rngs.append((max(0.0, min(s)), min(lg.length, max(s))))
         pieces[k] = sorted(rngs)
-    return btlx.export_parts(lay, plan, openings_for(wall_set), pieces)
+    return btlx.export_parts(lay, plan, openings_for(wall_set, lay), pieces)
 
 
 def export_btlx(wall_set, path, parts=None):
@@ -1183,22 +1221,19 @@ def export_btlx(wall_set, path, parts=None):
 THRESHOLD_COURSE = 1
 
 
-def _course_opening(lay, wall, z_bottom_course, target_height, keep_above=2):
-    """(sill, cut height) of an opening from the bottom of course
-    ``z_bottom_course`` to the top of the course whose top lies nearest
-    ``target_height`` above it, leaving ``keep_above`` courses over it.
-    Sill and head on log edges, so no thin residue is left (the logs above
-    and below lose only their groove lips)."""
+def _head_course(lay, wall, first_course, target_height, keep_above=2):
+    """Index of the non-gable course whose top lies nearest ``target_height``
+    above the underside of ``first_course``, leaving ``keep_above`` courses
+    over it. Sill and head on log edges, so no thin residue is left (the
+    logs above and below lose only their groove lips)."""
     logs = [lg for lg in lay.walls[wall].logs if not lg.gable]
-    lo = logs[z_bottom_course]
-    z0 = lo.bottom
+    z0 = logs[first_course].bottom
     best = None
-    for lg in logs[z_bottom_course:len(logs) - keep_above]:
-        d = abs(lg.top - z0 - target_height)
+    for k in range(first_course, max(first_course + 1, len(logs) - keep_above)):
+        d = abs(logs[k].top - z0 - target_height)
         if best is None or d < best[0]:
-            best = (d, lg.top)
-    z1 = best[1] if best else lo.top
-    return z0 - lay.params.base, z1 - z0
+            best = (d, k)
+    return best[1]
 
 
 def _first_course_above(lay, wall, height):
@@ -1236,27 +1271,31 @@ def make_knut_house(length=5000.0, width=4000.0, log_count=12, diameter=250.0,
     ws = make_wall_set(_rect(length, width), doc=doc, **kw)
     ws.Label = "KnutHouse"
     lay = layout_for(ws)
-    rate = float(ws.SettlingAllowance) / 100.0
     slot, slot_depth, buck = 38.0, 100.0, 50.0  # Gott's spline slot; buck flange
 
-    def add(kind, wall, offset, w, first_course, target):
-        sill, cut = _course_opening(lay, wall, first_course, target)
-        frame = cut / (1.0 + rate)
-        make_opening(ws, wall=wall, offset=offset, width=w, sill=sill, height=frame,
-                     kind=kind, slot_width=slot, slot_depth=slot_depth,
-                     settling=cut - frame, buck=buck, recompute=False)
+    def add(kind, wall, anchor, offset, w, first_course, target):
+        # Tied to a corner or the wall's middle and to courses (with the
+        # settling space as a percentage), so the openings follow edits of
+        # the length, width, course height and log count.
+        make_opening(ws, wall=wall, anchor=anchor, offset=offset, width=w, kind=kind,
+                     sill_course=first_course,
+                     head_course=_head_course(lay, wall, first_course, target),
+                     slot_width=slot, slot_depth=slot_depth, auto_settling=True,
+                     buck=buck, recompute=False)
 
-    add("Door", 0, 1200.0, 900.0, THRESHOLD_COURSE + 1, 1950.0)
+    add("Door", 0, "Start corner", 1200.0, 900.0, THRESHOLD_COURSE + 1, 1950.0)
     # Front window beside the door if it keeps ILBA 5.F's clearance (25.4 cm +
     # D/2 from the corner), else centred in the back wall.
     clear = notches.ILBA_OPENING_CLEARANCE + diameter / 2.0
-    off = max(1200.0 + 900.0 + 600.0, length - 1200.0 - 1000.0)
-    wall = 0
-    if off + 1000.0 > length - clear:
-        wall, off = 2, (length - 1000.0) / 2.0
+    if length - 1200.0 - 1000.0 >= 1200.0 + 900.0 + 600.0:
+        wall, anchor, off = 0, "End corner", 1200.0
+    elif 1200.0 + 900.0 + 600.0 + 1000.0 <= length - clear:
+        wall, anchor, off = 0, "Start corner", 1200.0 + 900.0 + 600.0
+    else:
+        wall, anchor, off = 2, "Wall centre", 0.0
     k = _first_course_above(lay, wall, 800.0)
-    add("Window", wall, off, 1000.0, k, 1000.0)
+    add("Window", wall, anchor, off, 1000.0, k, 1000.0)
     k1 = _first_course_above(lay, 1, 800.0)
-    add("Window", 1, (width - 1000.0) / 2.0, 1000.0, k1, 1000.0)
+    add("Window", 1, "Wall centre", 0.0, 1000.0, k1, 1000.0)
     doc.recompute()
     return ws

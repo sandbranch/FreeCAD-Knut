@@ -104,3 +104,88 @@ def test_bucks_fill_the_slot_and_line_the_jambs():
     assert sorted({round(x, 6) for x, y in poly2}) == [2855, 2900, 3000]
     assert N.opening_bucks(lt, N.Opening(wall=0, offset=2000, width=900, sill=0,
                                          height=2000)) == []
+
+
+# -- openings relative to the wall (anchors, courses) -----------------------
+
+
+def test_anchor_end_and_centre_follow_the_wall_length():
+    for L in (6000.0, 7000.0):
+        lt = compute_layout(rectangle(L, 4000), LogParams(diameter=D, course_height=H,
+                                                          log_count=8))
+        end = N.resolve_opening(lt, N.Opening(wall=0, offset=1200, width=1000, sill=800,
+                                              height=1000, anchor=N.ANCHOR_END))
+        mid = N.resolve_opening(lt, N.Opening(wall=0, offset=-300, width=1000, sill=800,
+                                              height=1000, anchor=N.ANCHOR_CENTRE))
+        assert end.offset == pytest.approx(L - 2200)
+        assert mid.offset == pytest.approx(L / 2 - 500 - 300)
+        assert end.resolved and mid.resolved and not end.notes
+
+
+def test_start_anchor_absolute_is_unchanged():
+    lt = lay()
+    op = N.Opening(wall=0, offset=1000, width=900, sill=800, height=1200, settling=30)
+    assert N.resolve_opening(lt, op) is op
+
+
+def test_courses_follow_course_height_and_log_count():
+    for h, n in ((235.0, 10), (220.0, 12)):
+        lt = compute_layout(rectangle(6000, 4000), LogParams(diameter=D, course_height=h,
+                                                             log_count=n))
+        logs = lt.walls[0].logs
+        op = N.resolve_opening(lt, N.Opening(wall=0, offset=1000, width=900, sill=0,
+                                             height=0, sill_course=2, head_course=7,
+                                             settling_rate=3.0))
+        assert op.sill == pytest.approx(logs[2].bottom)
+        cut = logs[7].top - logs[2].bottom
+        assert op.cut_height == pytest.approx(cut)
+        assert op.height == pytest.approx(cut / 1.03)
+        assert not op.notes
+        plan = N.plan_notches(lt, openings=[op])
+        assert not [w for w in plan.warnings if "keep only" in w]
+
+
+def test_manual_settling_with_courses():
+    lt = lay(10)
+    op = N.resolve_opening(lt, N.Opening(wall=0, offset=1000, width=900, sill=0, height=0,
+                                         sill_course=2, head_course=7, settling=50))
+    assert op.settling == 50 and op.cut_height == pytest.approx(
+        lt.walls[0].logs[7].top - lt.walls[0].logs[2].bottom)
+
+
+def test_courses_that_no_longer_exist_are_clamped_and_reported():
+    lt = lay(6)
+    op = N.Opening(wall=0, offset=1000, width=900, sill=0, height=0, sill_course=2,
+                   head_course=7, name="W")
+    r = N.resolve_opening(lt, op)
+    assert any("head course 7 no longer exists" in w for w in r.notes)
+    assert r.cut_height == pytest.approx(lt.walls[0].logs[5].top - lt.walls[0].logs[2].bottom)
+    plan = N.plan_notches(lt, openings=[op])
+    assert any("no longer exists" in w for w in plan.warnings)
+    assert any("no whole log is left above" in w for w in plan.warnings)
+
+
+def test_end_anchor_past_the_start_on_a_short_wall_warns():
+    lt = compute_layout(rectangle(2000, 4000), LogParams(diameter=D, course_height=H,
+                                                         log_count=8))
+    op = N.Opening(wall=0, offset=1200, width=1000, sill=800, height=900,
+                   anchor=N.ANCHOR_END, name="W")
+    plan = N.plan_notches(lt, openings=[op])
+    assert any("runs past the wall axis" in w for w in plan.warnings)
+
+
+def test_buck_and_list_use_the_resolved_position():
+    lt = lay(10)
+    op = N.Opening(wall=0, offset=0, width=1000, sill=0, height=0, sill_course=2,
+                   head_course=6, settling_rate=3.0, buck=50, anchor=N.ANCHOR_CENTRE)
+    r = N.resolve_opening(lt, op)
+    a = N.opening_bucks(lt, op)
+    b = N.opening_bucks(lt, r)
+    assert a == b and a[0][1] == pytest.approx(lt.params.base + r.sill)
+
+
+def test_auto_settling_alone_is_resolved():
+    lt = lay()
+    op = N.resolve_opening(lt, N.Opening(wall=0, offset=1000, width=900, sill=0,
+                                         height=2000, settling_rate=3.0))
+    assert op.settling == pytest.approx(60.0) and op.resolved

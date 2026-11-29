@@ -114,7 +114,8 @@ class OpeningCommand:
     def GetResources(self):
         return {"MenuText": "Opening",
                 "ToolTip": "Add a door/window opening to the selected log wall; edit its "
-                "Kind, Offset, Width, SillHeight, Height and jamb slot in the properties"}
+                "Kind, Anchor and Offset (from a corner or the wall centre), Width, "
+                "SillHeight/Height or SillCourse/HeadCourse and jamb slot in the properties"}
 
     def _target(self):
         for o in Gui.Selection.getSelection():

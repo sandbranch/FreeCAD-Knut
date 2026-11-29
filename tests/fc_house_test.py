@@ -45,23 +45,47 @@ try:
           any(m.kind == "foundation" for m in lay.members), "joists and corner stones")
     # The door stands on the threshold log (course 1, the second log): the
     # opening starts at the underside of the log above it.
-    door = ops[0]
+    res = features.openings_for(ws, lay)
+    check([o.Anchor for o in ops] == ["Start corner", "End corner", "Wall centre"] and
+          all(o.SillCourse >= 0 and o.HeadCourse > o.SillCourse and o.AutoSettling
+              for o in ops), "openings tied to corners/centre and to courses")
+    door = res[0]
     thr = lay.walls[0].logs[features.THRESHOLD_COURSE]
     nxt = lay.walls[0].logs[features.THRESHOLD_COURSE + 1]
-    z0 = lay.params.base + door.SillHeight.Value
+    z0 = lay.params.base + door.sill
     check(abs(z0 - nxt.bottom) < 1e-6, f"door bottom {z0:.1f} on the log edge {nxt.bottom:.1f}")
-    x = door.Offset.Value + door.Width.Value / 2
+    x = door.offset + door.width / 2
     check(not any(U.inside(s, (x, 0, nxt.z)) for s in pieces[(0, nxt.course)]),
           "the log above the threshold is cut away inside the door")
     check(any(U.inside(s, (x, 0, thr.z)) for s in pieces[(0, thr.course)]),
           "the threshold log runs on under the door")
     js = [m for m in lay.members if m.kind == "joist"]
     check(max(m.z_range[1] for m in js) < z0, "the threshold stands above the floor joists")
-    for o in ops:
-        need = float(ws.SettlingAllowance) / 100 * o.Height.Value
-        check(o.SettlingSpace.Value >= need - 0.5 and o.BuckThickness.Value > 0 and
-              o.SlotWidth.Value > 0, f"{o.Label}: settling {o.SettlingSpace.Value:.0f} mm, "
-              "bucks and jamb slots")
+    for o in res:
+        need = float(ws.SettlingAllowance) / 100 * o.height
+        check(o.settling >= need - 0.5 and o.buck > 0 and o.slot_width > 0,
+              f"{o.name}: settling {o.settling:.0f} mm, bucks and jamb slots")
+
+    def on_edges(lay, label):
+        """Every opening's sill and head on log edges of its wall, the end
+        window 1200 from the end corner, the gable window centred."""
+        res = features.openings_for(ws, lay)
+        for o, src in zip(res, ws.Openings):
+            logs = [lg for lg in lay.walls[o.wall].logs if not lg.gable]
+            zb = lay.params.base + o.sill
+            zt = zb + o.cut_height
+            check(abs(zb - logs[src.SillCourse].bottom) < 1e-6 and
+                  abs(zt - logs[src.HeadCourse].top) < 1e-6,
+                  f"{label}: {o.name} from {zb:.1f} to {zt:.1f} on log edges")
+        L0 = lay.walls[0].axis_length
+        L1 = lay.walls[1].axis_length
+        check(abs(res[1].offset - (L0 - 1200 - 1000)) < 1e-6 and
+              abs(res[2].offset - (L1 - 1000) / 2) < 1e-6,
+              f"{label}: window 1200 from the end corner ({res[1].offset:.0f}), gable "
+              f"window centred ({res[2].offset:.0f})")
+        return res
+
+    on_edges(lay, "default")
     # Bucks clear of every log and member.
     bk = features.bucks_of(ws).Shape.Solids
     every = Part.makeCompound([s for v in pieces.values() for s in v])
@@ -77,17 +101,33 @@ try:
     features.export_btlx(ws, path, parts)
     log("BTLx", btlx.summary(parts))
     check(btlx.summary(parts).get("JackRafterCut", 0) > 0, "BTLx written with roof cuts")
-    # Edit: a longer house and fewer logs, then recompute (openings stay put).
+    # Edit: a longer and wider house, more logs and a taller course:
+    # the openings follow (anchors and courses), nothing to warn about.
     ws.LogCount = 13
+    ws.CourseHeight = 240
+    ws.Points = [App.Vector(x, y, 0) for x, y in ((0, 0), (5800, 0), (5800, 4400), (0, 4400))]
     doc.recompute()
-    U.house_check(log, "13 logs", ws)
+    check(all("KNL-002" in w for w in ws.Warnings),
+          f"edited house: only the KNL-002 note {list(ws.Warnings)}")
+    pieces, plan, lay = U.house_check(log, "13 logs, H 240, 5.8 x 4.4 m", ws)
+    on_edges(lay, "edited")
     path = os.path.join(U.OUT, "knut_house.FCStd")
     doc.saveAs(path)
     App.closeDocument(doc.Name)
     doc = App.openDocument(path)
     ws = [o for o in doc.Objects if features.is_type(o, features.LogWallSet)][0]
     doc.recompute()
-    check(ws.LogCount == 13 and len(ws.Openings) == 3, "reopened house keeps its settings")
+    check(ws.LogCount == 13 and len(ws.Openings) == 3 and
+          ws.Openings[1].Anchor == "End corner" and ws.Openings[0].HeadCourse > 0,
+          "reopened house keeps its settings")
+    # Too few logs for the openings' head courses: clamped and reported.
+    ws.LogCount = 7
+    doc.recompute()
+    check(any("no longer exists" in w for w in ws.Warnings) and
+          any("no whole log is left above" in w for w in ws.Warnings),
+          "7 logs: missing head courses reported")
+    check(all(w.isValid() for w in features.walls_of(ws)) and
+          all(not w.Shape.isNull() for w in features.walls_of(ws)), "7 logs: walls still build")
     App.closeDocument(doc.Name)
     # A smaller house from the parameters.
     doc = App.newDocument("Small")
