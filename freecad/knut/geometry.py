@@ -6,7 +6,7 @@ import FreeCAD as App
 import Part
 
 from .layout import Log, Wall
-from .notches import BoxCut, Cut, LogKey, Neck, PlaneHak, RoofCut, TopHak, key
+from .notches import BoxCut, Cut, LogKey, MemberCut, Neck, PlaneHak, RoofCut, TopHak, key
 
 
 def _clip(solid, z, keep_above):
@@ -266,7 +266,19 @@ def boxcut_solid(log: Log, r: BoxCut):
     return _section_prism(log, [loop], r.s0, r.s1)
 
 
+def member_solid(m):
+    """A member (``members.Member``): its face swept along its vector."""
+    vs = [App.Vector(*p) for p in m.face]
+    face = Part.Face(Part.makePolygon(vs + [vs[0]]))
+    solid = face.extrude(App.Vector(*m.extrude))
+    if solid.Volume < 0:
+        solid.reverse()
+    return solid
+
+
 def removal_solid(log: Log, r, logs_by_key, as_tool=False):
+    if isinstance(r, MemberCut):
+        return member_solid(r.member)
     if isinstance(r, BoxCut):
         return boxcut_solid(log, r)
     if isinstance(r, Neck):
@@ -328,7 +340,7 @@ def _cut_solid(log: Log, plan, logs_by_key):
     solids = result.Solids
     if len(solids) == 1:
         return solids[0]
-    if any(isinstance(r, (BoxCut, RoofCut)) for r in own) or \
+    if any(isinstance(r, (BoxCut, RoofCut, MemberCut)) for r in own) or \
             any(c.kind == "purlin" for c in cuts):
         # An opening may split a log into pieces or remove it entirely; a
         # purlin may split a short gable log near the ridge. Pieces below
@@ -354,6 +366,10 @@ def _hex_sig(h):
 
 def _removal_sig(r, z, logs_by_key):
     """A removal relative to elevation ``z`` (the log being built)."""
+    if isinstance(r, MemberCut):
+        m = r.member
+        return ("member", tuple((_r(x), _r(y), _r(zz - z)) for x, y, zz in m.face),
+                tuple(_r(c) for c in m.extrude))
     if isinstance(r, Neck):
         return ("neck", _r(r.s0), _r(r.s1), _hex_sig(r.hexagon))
     if isinstance(r, BoxCut):

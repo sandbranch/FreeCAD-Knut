@@ -1,0 +1,109 @@
+"""Floor joists, ceiling beams and foundation (no FreeCAD needed)."""
+
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from freecad.knut import members as M  # noqa: E402
+from freecad.knut import notches as N  # noqa: E402
+from freecad.knut.layout import LogParams, compute_layout, rectangle  # noqa: E402
+
+D, H = 250.0, 235.0
+
+
+def house(**kw):
+    p = dict(log_count=8)
+    p.update(kw)
+    return compute_layout(rectangle(6000, 4000), LogParams(**p))
+
+
+def test_floor_joists_in_the_seam_above_the_sill():
+    lt = house(beam_walls=(0, 2), floor_joists=True)
+    js = [m for m in lt.members if m.kind == "joist"]
+    # 6000 - 250 clear / 800 -> 7 joists, evenly spaced, none at the corners
+    assert len(js) == 7
+    w0 = lt.walls[0]
+    seam = (w0.logs[0].z + w0.logs[1].z) / 2
+    for m in js:
+        z0, z1 = m.z_range
+        assert (z0 + z1) / 2 == pytest.approx(seam) and z1 - z0 == pytest.approx(200)
+        # through: from wall 0's outer face to wall 2's outer face
+        ys = [p[1] for p in m.points]
+        assert min(ys) == pytest.approx(-D / 2) and max(ys) == pytest.approx(4000 + D / 2)
+    xs = sorted(m.face[0][0] + 75 for m in js)
+    gaps = [b - a for a, b in zip(xs, xs[1:])]
+    assert gaps == pytest.approx([5750 / 7] * 6)
+    plan = N.plan_notches(lt)
+    cut = {k for k, rs in plan.removals.items() for r in rs if isinstance(r, N.MemberCut)}
+    # the sill and course 1 of both bearing walls lose the joist shape
+    assert cut == {(0, 0), (0, 1), (2, 0), (2, 1)}
+    assert not any("not a bearing wall" in w for w in lt.warnings + plan.warnings)
+
+
+def test_joists_housed_to_the_axis():
+    lt = house(beam_walls=(0, 2), floor_joists=True, joist_ends="axis")
+    for m in lt.members:
+        ys = [p[1] for p in m.points]
+        assert min(ys) == pytest.approx(0) and max(ys) == pytest.approx(4000)
+
+
+def test_ceiling_beams_under_the_top_log():
+    lt = house(beam_walls=(0, 2), ceiling_beams=True, ceiling_spacing=1200)
+    cs = [m for m in lt.members if m.kind == "ceiling beam"]
+    assert len(cs) == 5
+    w0 = lt.walls[0]
+    seam = (w0.logs[-2].z + w0.logs[-1].z) / 2
+    assert all(sum(m.z_range) / 2 == pytest.approx(seam) for m in cs)
+    plan = N.plan_notches(lt)
+    cut = {k for k, rs in plan.removals.items() for r in rs if isinstance(r, N.MemberCut)}
+    assert cut == {(0, 6), (0, 7), (2, 6), (2, 7)}
+
+
+def test_beams_need_two_parallel_walls():
+    lt = house(beam_walls=(0, 1), floor_joists=True)
+    assert not lt.members and any("not parallel" in w for w in lt.warnings)
+    lt = house(beam_walls=(0,), floor_joists=True)
+    assert not lt.members and any("two bearing walls" in w for w in lt.warnings)
+
+
+def test_joists_through_an_interior_wall_warn():
+    lt = compute_layout(rectangle(6000, 4000),
+                        LogParams(log_count=8, beam_walls=(0, 2), floor_joists=True),
+                        extra_walls=[((0, 2000), (6000, 2000))])
+    plan = N.plan_notches(lt)
+    assert any("not a bearing wall" in w for w in plan.warnings)
+
+
+def test_foundation_wall_ring_does_not_overlap():
+    lt = house(foundation="wall")
+    fs = lt.members
+    assert len(fs) == 4
+    for i in range(4):
+        for j in range(i + 1, 4):
+            assert not M.polygons_overlap(fs[i].footprint, fs[j].footprint, tol=1e-6)
+    # outer edge 30 mm inside the sill's outer face, inner under the inner face
+    xs = [p[0] for m in fs for p in m.points]
+    ys = [p[1] for m in fs for p in m.points]
+    assert min(xs) == pytest.approx(-D / 2 + 30) and max(xs) == pytest.approx(6000 + D / 2 - 30)
+    assert min(ys) == pytest.approx(-D / 2 + 30)
+    z0, z1 = fs[0].z_range
+    assert z1 == pytest.approx(0) and z0 == pytest.approx(-300)
+    # the logs sit on it, nothing cut
+    plan = N.plan_notches(lt)
+    assert not any(isinstance(r, N.MemberCut) for r in plan.all_removals)
+
+
+def test_corner_stones():
+    lt = house(foundation="stones")
+    assert len(lt.members) == 4 and all(m.kind == "foundation" for m in lt.members)
+
+
+def test_convex_overlap_basics():
+    a = M.box_member("x", (0, 0), (1, 0), 100, 20, 0, 20)
+    b = M.box_member("x", (50, 0), (0, 1), 100, 20, 10, 30)
+    c = M.box_member("x", (50, 0), (0, 1), 100, 20, 20, 40)
+    assert M.convex_overlap(a.points, M.member_edges(a), b.points, M.member_edges(b))
+    assert not M.convex_overlap(a.points, M.member_edges(a), c.points, M.member_edges(c))

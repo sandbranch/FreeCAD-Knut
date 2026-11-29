@@ -66,6 +66,23 @@ def cases():
         "bucks": dict(points=rectangle(6000, 4000), kw=dict(LogCount=12),
                       interior=[((3000, 0), (3000, 4000))], after=_interior_door,
                       shots=[_door_bucks]),
+        "neck": dict(points=rectangle(6000, 4000), kw=dict(LogCount=8, GableWalls=[1, 3]),
+                     shots=[_neck_closeup, _neck_purlin], iso_height=7000),
+        "reistro": dict(points=rectangle(5000, 4000),
+                        kw=dict(LogCount=6, GableWalls=[1, 3],
+                                RoofDeck="Boards on purlins (reistro)"),
+                        shots=["iso", _deck_section], iso_height=6500),
+        "rafters": dict(points=rectangle(5000, 4000),
+                        kw=dict(LogCount=6, GableWalls=[1, 3],
+                                RoofDeck="Rafters on purlins (ås-sparrtak)"),
+                        shots=["iso", _deck_section, _rafters_inside], iso_height=6500),
+        "floor": dict(points=rectangle(6000, 4000),
+                      kw=dict(LogCount=8, BeamWalls=[0, 2], FloorJoists=True,
+                              CeilingBeams=True, Foundation="Foundation wall"),
+                      shots=[_floor_cutaway, _joist_end], iso_height=6000),
+        "dloginterior": dict(points=rectangle(6000, 4000), kw=dict(LogCount=5, Profile="D-log"),
+                             interior=[((3000, 0), (3000, 4000))],
+                             shots=[_dlog_interior_section]),
         "teesblind": dict(points=rectangle(6000, 4000),
                           kw=dict(LogCount=6, TeeJoint="Blind"),
                           interior=[((3000, 0), (3000, 4000)), ((3000, 2000), (6000, 2000))],
@@ -172,6 +189,135 @@ def _gable_inside(doc, ws, look):
     walls[0].ViewObject.Visibility = True
 
 
+def _section_view(doc, ws, keep, fname, target, eye, height, colour=None):
+    """Show only the parts of every log, purlin and member inside ``keep``."""
+    from freecad.knut import features
+    objs = features.walls_of(ws)
+    for o in (features.roof_of(ws), features.members_of(ws)):
+        if o is not None:
+            objs.append(o)
+    shown = []
+    for o in doc.Objects:
+        if o.ViewObject:
+            o.ViewObject.Visibility = False
+    for i, o in enumerate(objs):
+        c = o.Shape.common(keep)
+        if c.isNull() or not c.Solids:
+            continue
+        p = doc.addObject("Part::Feature", f"Cut{i}")
+        p.Shape = c
+        p.ViewObject.ShapeColor = colour or o.ViewObject.ShapeColor
+        shown.append(p)
+    doc.recompute()
+    yield
+    for p in shown:
+        doc.removeObject(p.Name)
+    for o in objs:
+        o.ViewObject.Visibility = True
+
+
+def _neck_closeup(doc, ws, look):
+    """A side purlin through gable 1, from outside and above: the round
+    purlin runs on past the gable face, the gable logs fit its squared neck."""
+    from freecad.knut import features
+    lay = features.layout_for(ws)
+    pu = [p for p, lab in zip(lay.roof.purlins, lay.roof.purlin_labels)
+          if lab.startswith("side")][0]
+    y, z = pu.start[1], pu.z
+    look("outside", (6200, y, z), (6200 + 3000, y - 2500, z + 1500), 1300)
+    # Pulled apart: the purlin lifted out of the gable.
+    keep = Part.makeBox(1600, 1000, 1000, App.Vector(5500, y - 500, z - 500))
+    roof = features.roof_of(ws)
+    walls = features.walls_of(ws)
+    for o in doc.Objects:
+        if o.ViewObject:
+            o.ViewObject.Visibility = False
+    # Gable logs below the purlin axis stay, those above are lifted by 700,
+    # the purlin by 350: the rectangular cut-out spans the course seam.
+    low = [sh.common(keep) for sh in walls[1].Shape.Solids if sh.BoundBox.Center.z < z]
+    high = [sh.common(keep) for sh in walls[1].Shape.Solids if sh.BoundBox.Center.z >= z]
+    made = []
+    for nm, shapes, lift, col in (("Low", low, 0, ORANGE), ("High", high, 700, PINK)):
+        shapes = [q for q in shapes if q.Solids]
+        if not shapes:
+            continue
+        c = Part.makeCompound(shapes)
+        c.translate(App.Vector(0, 0, lift))
+        o = doc.addObject("Part::Feature", "Gable" + nm)
+        o.Shape = c
+        o.ViewObject.ShapeColor = col
+        made.append(o)
+    b = doc.addObject("Part::Feature", "PurlinCut")
+    sh = roof.Shape.common(keep)
+    sh.translate(App.Vector(0, 0, 350))
+    b.Shape = sh
+    b.ViewObject.ShapeColor = BLUE
+    made.append(b)
+    doc.recompute()
+    look("apart", (6000, y, z + 350), (6000 - 2500, y - 3000, z + 2000), 1900)
+    for o in made:
+        doc.removeObject(o.Name)
+    for o in walls + [roof]:
+        o.ViewObject.Visibility = True
+
+
+def _neck_purlin(doc, ws, look):
+    """The gable seen square on from outside, eaves walls hidden."""
+    from freecad.knut import features
+    walls = features.walls_of(ws)
+    look("gable", (6000, 2000, 2300), (6000 + 8000, 2000, 2300), 3600)
+
+
+def _deck_section(doc, ws, look):
+    """Section across the house at x = 2400 (between rafters for the boards
+    case): eaves log, purlins, deck, gable not shown."""
+    keep = Part.makeBox(150, 6000, 6000, App.Vector(2380, -1000, -10))
+    for _ in _section_view(doc, ws, keep, "section", None, None, None):
+        look("section", (2400, 200, 1500), (2400 - 6000, 200, 1500), 1300)
+        look("section_all", (2400, 2000, 2000), (2400 - 6000, 2000, 2000), 3600)
+
+
+def _rafters_inside(doc, ws, look):
+    """From inside under the roof, eaves wall 0 and its gable hidden."""
+    from freecad.knut import features
+    walls = features.walls_of(ws)
+    walls[0].ViewObject.Visibility = False
+    look("inside", (2500, 2000, 2200), (2500 - 4000, 2000 - 6000, 1200), 4200)
+    walls[0].ViewObject.Visibility = True
+
+
+def _floor_cutaway(doc, ws, look):
+    """Wall 0 hidden: joists in the sill seam, ceiling beams under the top
+    log, the foundation wall below."""
+    from freecad.knut import features
+    walls = features.walls_of(ws)
+    walls[0].ViewObject.Visibility = False
+    look("cutaway", (3000, 2000, 800), (3000 + 6000, 2000 - 7000, 5000), 6000)
+    walls[0].ViewObject.Visibility = True
+
+
+def _joist_end(doc, ws, look):
+    """Section through one joist along its length at the bearing wall."""
+    from freecad.knut import features
+    lay = features.layout_for(ws)
+    js = [m for m in lay.members if m.kind == "joist"]
+    x = sum(q[0] for q in js[1].face) / 4
+    look("end", (x, 0, 250), (x + 1500, -2500, 900), 1100)
+    # Cut through the joist's centre plane, seen from the cut side.
+    keep = Part.makeBox(4000, 1200, 2500, App.Vector(x - 4000, -600, -400))
+    for _ in _section_view(doc, ws, keep, "joint", None, None, None):
+        look("joint", (x, 0, 250), (x + 3000, 0, 250), 1000)
+
+
+def _dlog_interior_section(doc, ws, look):
+    """Section across walls 0 (outer, D-log) and 4 (interior, flat both
+    sides) at y = 2000 and x = 1500."""
+    keep = Part.makeBox(7000, 120, 3000, App.Vector(-500, 1940, -10))
+    for _ in _section_view(doc, ws, keep, "section", None, None, None):
+        look("section", (3000, 2000, 600), (3000, 2000 - 6000, 600), 1500)
+        look("section_outer", (0, 2000, 600), (0, 2000 - 6000, 600), 1500)
+
+
 def _door_closeup(doc, ws, look):
     look("door", (1950, 0, 1100), (1950 + 2500, -5000, 2600), 2600)
 
@@ -219,6 +365,10 @@ def shoot():
             from freecad.knut import features as _f
             if _f.bucks_of(ws) is not None:
                 _f.bucks_of(ws).ViewObject.ShapeColor = (0.45, 0.28, 0.15)
+            if _f.members_of(ws) is not None:
+                _f.members_of(ws).ViewObject.ShapeColor = BLUE
+            if _f.roof_of(ws) is not None:
+                _f.roof_of(ws).ViewObject.ShapeColor = ORANGE
             Gui.updateGui()
             view = Gui.ActiveDocument.ActiveView
             view.setCameraType("Orthographic")

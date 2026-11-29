@@ -22,6 +22,8 @@ from .layout import (
     PROFILE_ROUND,
     PROFILE_SQUARE,
     PROFILE_TWO_SIDED,
+    INTERIOR_FLAT_BOTH,
+    INTERIOR_SAME,
     TEE_BLIND,
     TEE_THROUGH,
     PROJECTION_FACTOR,
@@ -42,6 +44,16 @@ PROFILE_LABELS = {
 }
 PROFILE_KINDS = list(PROFILE_LABELS)
 TEE_LABELS = {"Through": TEE_THROUGH, "Blind": TEE_BLIND}
+PURLIN_JOINT_LABELS = {"Squared neck (Sjömar Fig. 98)": "neck",
+                       "Whole purlin (scribed)": "whole"}
+ROOF_DECK_LABELS = {"None": "none", "Boards on purlins (reistro)": "boards",
+                    "Rafters on purlins (ås-sparrtak)": "rafters"}
+JOIST_END_LABELS = {"Through (ends visible outside)": "through",
+                    "Housed to the wall axis": "axis"}
+FOUNDATION_LABELS = {"None": "none", "Corner stones": "stones",
+                     "Foundation wall": "wall"}
+INTERIOR_LABELS = {"Flat both sides": INTERIOR_FLAT_BOTH,
+                   "Same as outer walls": INTERIOR_SAME}
 #: Enumeration labels shown in the property editor -> notches.NOTCH_* codes.
 NOTCH_LABELS = {
     "Saddle (round notch)": notches.NOTCH_SADDLE,
@@ -160,6 +172,16 @@ class LogWallSet:
         _add(obj, P + "Bool", "InsideLeft", "Profile",
              "Open plans: the inside (D-log flat face) is left of the wall direction. "
              "Closed plans take it from the plan's orientation", True)
+        new_interior = "InteriorSection" not in obj.PropertiesList
+        _add(obj, P + "Enumeration", "InteriorSection", "Profile",
+             "D-log only: interior walls have an inside face on both sides. Flat both "
+             "sides: sawn flat on both faces to ProfileWidth, centred (a 'round on two "
+             "sides' section of the same wall thickness). Same as outer walls: the D-log "
+             "section with its flat face on one side")
+        _set_enum(obj, "InteriorSection", list(INTERIOR_LABELS), "Flat both sides")
+        if new_interior and getattr(self, "_restoring", False):
+            # Files saved before this property: keep their geometry.
+            obj.InteriorSection = "Same as outer walls"
         _add(obj, P + "Enumeration", "NotchType", "Corners",
              "Corner notch type. Saddle: cup on the underside of the upper log, "
              "scribed to the crossing log below (NotchTopDepth moves part of it onto "
@@ -205,6 +227,81 @@ class LogWallSet:
         _add(obj, P + "Length", "PurlinDiameter", "Roof", "Purlin diameter",
              roof.DEFAULT_PURLIN_DIAMETER)
         _add(obj, P + "Bool", "RidgePurlin", "Roof", "Ridge purlin (mönsås) at the apex", True)
+        restoring = getattr(self, "_restoring", False)
+        new_courses = "PurlinCourses" not in obj.PropertiesList
+        _add(obj, P + "Integer", "PurlinCourses", "Roof",
+             "Side purlins sit in the seams between gable courses, one every this many "
+             "courses down from the ridge (no.wikipedia Åstak: most often every second "
+             "log). 0 = PurlinCount evenly spaced", roof.DEFAULT_PURLIN_COURSES)
+        if new_courses and restoring:
+            obj.PurlinCourses = 0
+        new_joint = "PurlinJoint" not in obj.PropertiesList
+        _add(obj, P + "Enumeration", "PurlinJoint", "Roof",
+             "How a purlin passes through the gable. Squared neck: the purlin is hewn to "
+             "a rectangular neck where it passes the gable, in a rectangular cut-out "
+             "spanning the course seam (Sjömar 1988, Fig. 98 C/D). Whole purlin: gable "
+             "logs scribed around the round purlin")
+        _set_enum(obj, "PurlinJoint", list(PURLIN_JOINT_LABELS),
+                  "Squared neck (Sjömar Fig. 98)")
+        if new_joint and restoring:
+            obj.PurlinJoint = "Whole purlin (scribed)"
+        _add(obj, P + "Length", "PurlinNeckWidth", "Roof",
+             "Squared neck width; 0 = half the purlin diameter (chosen)", 0.0)
+        _add(obj, P + "Length", "PurlinNeckHeight", "Roof",
+             "Squared neck height; 0 = 0.6 x the purlin diameter (chosen)", 0.0)
+        _add(obj, P + "Enumeration", "RoofDeck", "Roof",
+             "Roof deck as separate solids. Boards: reistro from the eaves to the ridge "
+             "on the purlins, let into the eaves log where it stands proud. Rafters: "
+             "ås-sparrtak, rafters on the purlins with their tops flush with the gable "
+             "top, the purlins one rafter depth lower (Andersson 2016 p. 128), notched "
+             "into the eaves log")
+        _set_enum(obj, "RoofDeck", list(ROOF_DECK_LABELS), "None")
+        _add(obj, P + "Length", "BoardThickness", "Roof",
+             "Roof board thickness (no.wikipedia Torvtak: preferably over 1.5 in, 35 mm)",
+             roof.DEFAULT_BOARD_THICKNESS)
+        _add(obj, P + "Length", "BoardWidth", "Roof", "Roof board width (chosen)", 150.0)
+        _add(obj, P + "Length", "RafterWidth", "Roof", "Rafter width (chosen)", 75.0)
+        _add(obj, P + "Length", "RafterHeight", "Roof", "Rafter depth (chosen)", 150.0)
+        _add(obj, P + "Length", "RafterSpacing", "Roof",
+             "Largest rafter centre distance (chosen)", 600.0)
+        _add(obj, P + "IntegerList", "BeamWalls", "Floor",
+             "Two parallel walls the floor joists and ceiling beams span between "
+             "(e.g. 0 and 2, the long walls of the default rectangle)")
+        _add(obj, P + "Bool", "FloorJoists", "Floor",
+             "Floor joists (golvbjälkar) timbered in at a course seam of the bearing walls "
+             "(Andersson 2016 p. 79: between courses 1 and 2)", False)
+        _add(obj, P + "Integer", "JoistCourse", "Floor",
+             "Joists centred on the seam above this course of the first bearing wall "
+             "(0 = sill and course 1)", 0)
+        _add(obj, P + "Length", "JoistWidth", "Floor", "Joist width (chosen)", 150.0)
+        _add(obj, P + "Length", "JoistHeight", "Floor", "Joist depth (chosen)", 200.0)
+        _add(obj, P + "Length", "JoistSpacing", "Floor",
+             "Largest joist centre distance (Riksantikvaren: formerly 0.8 to 1.0 m)", 800.0)
+        _add(obj, P + "Enumeration", "JoistEnds", "Floor",
+             "Through: joist ends flush with the bearing walls' outer faces, visible "
+             "outside (Andersson 2016 p. 70). Housed: they stop at the wall axis")
+        _set_enum(obj, "JoistEnds", list(JOIST_END_LABELS), "Through (ends visible outside)")
+        _add(obj, P + "Bool", "CeilingBeams", "Floor",
+             "Ceiling / tie beams across the house at a course seam of the bearing walls "
+             "(Sjömar 1988 p. 157: laid in under the top log)", False)
+        _add(obj, P + "Integer", "CeilingCourse", "Floor",
+             "Ceiling beams centred on the seam this many courses below the top of the "
+             "first bearing wall (1 = under the top log)", 1)
+        _add(obj, P + "Length", "CeilingWidth", "Floor", "Ceiling beam width (chosen)", 150.0)
+        _add(obj, P + "Length", "CeilingHeight", "Floor", "Ceiling beam depth (chosen)", 200.0)
+        _add(obj, P + "Length", "CeilingSpacing", "Floor",
+             "Largest ceiling beam centre distance (chosen)", 800.0)
+        _add(obj, P + "Enumeration", "Foundation", "Floor",
+             "Foundation below the base plane. Corner stones under every corner (Sjömar "
+             "1988 p. 86); foundation wall under every wall, its outer face set back from "
+             "the sill's (Fokus på tre 44: sill about 30 mm outside)")
+        _set_enum(obj, "Foundation", list(FOUNDATION_LABELS), "None")
+        _add(obj, P + "Length", "FoundationHeight", "Floor",
+             "Foundation height below the base plane (Fokus på tre 44: sill at least "
+             "0.3 m above ground)", 300.0)
+        _add(obj, P + "Length", "FoundationSetback", "Floor",
+             "The sill's outer face stands this far outside the foundation wall "
+             "(Fokus på tre 44: about 30 mm)", 30.0)
         _add(obj, P + "Float", "SettlingAllowance", "Openings",
              "Settling allowance in percent of an opening's frame height: openings whose "
              "settling space is smaller are reported, and AutoSettling uses it. 3 = logs "
@@ -221,7 +318,11 @@ class LogWallSet:
 
     def onDocumentRestored(self, obj):
         obj.Proxy = self
-        self.setup(obj)
+        self._restoring = True
+        try:
+            self.setup(obj)
+        finally:
+            self._restoring = False
 
     def dumps(self):
         return None
@@ -291,6 +392,8 @@ def params_for(obj):
         wane=bool(obj.Wane),
         inside_left=None if plan_closed(obj) else bool(obj.InsideLeft),
         tee_joint=TEE_LABELS.get(getattr(obj, "TeeJoint", "Through"), TEE_THROUGH),
+        interior_section=INTERIOR_LABELS.get(getattr(obj, "InteriorSection", ""),
+                                             INTERIOR_SAME),
         flush_corners=notches.flush_corners(
             notch_code(obj), PROFILE_LABELS.get(obj.Profile, PROFILE_ROUND)),
         settling_allowance=float(getattr(obj, "SettlingAllowance", 3.0)),
@@ -301,7 +404,37 @@ def params_for(obj):
         purlin_count=int(obj.PurlinCount),
         purlin_diameter=obj.PurlinDiameter.Value,
         ridge_purlin=bool(obj.RidgePurlin),
+        purlin_courses=int(getattr(obj, "PurlinCourses", 0)),
+        purlin_joint=PURLIN_JOINT_LABELS.get(getattr(obj, "PurlinJoint", ""), "whole"),
+        purlin_neck_width=_val(obj, "PurlinNeckWidth", 0.0),
+        purlin_neck_height=_val(obj, "PurlinNeckHeight", 0.0),
+        roof_deck=ROOF_DECK_LABELS.get(getattr(obj, "RoofDeck", ""), "none"),
+        board_thickness=_val(obj, "BoardThickness", 35.0),
+        board_width=_val(obj, "BoardWidth", 150.0),
+        rafter_width=_val(obj, "RafterWidth", 75.0),
+        rafter_height=_val(obj, "RafterHeight", 150.0),
+        rafter_spacing=_val(obj, "RafterSpacing", 600.0),
+        beam_walls=tuple(getattr(obj, "BeamWalls", []) or ()),
+        floor_joists=bool(getattr(obj, "FloorJoists", False)),
+        joist_course=int(getattr(obj, "JoistCourse", 0)),
+        joist_width=_val(obj, "JoistWidth", 150.0),
+        joist_height=_val(obj, "JoistHeight", 200.0),
+        joist_spacing=_val(obj, "JoistSpacing", 800.0),
+        joist_ends=JOIST_END_LABELS.get(getattr(obj, "JoistEnds", ""), "through"),
+        ceiling_beams=bool(getattr(obj, "CeilingBeams", False)),
+        ceiling_course=int(getattr(obj, "CeilingCourse", 1)),
+        ceiling_width=_val(obj, "CeilingWidth", 150.0),
+        ceiling_height=_val(obj, "CeilingHeight", 200.0),
+        ceiling_spacing=_val(obj, "CeilingSpacing", 800.0),
+        foundation=FOUNDATION_LABELS.get(getattr(obj, "Foundation", ""), "none"),
+        foundation_height=_val(obj, "FoundationHeight", 300.0),
+        foundation_setback=_val(obj, "FoundationSetback", 30.0),
     )
+
+
+def _val(obj, name, default):
+    v = getattr(obj, name, None)
+    return default if v is None else float(getattr(v, "Value", v))
 
 
 def interior_walls(obj):
@@ -468,6 +601,8 @@ class LogRoof:
         shapes = []
         for pu in r.purlins:
             shapes += geometry.notched_log_solid(pu, plan, by_key).Solids
+        for m in r.deck:
+            shapes.append(geometry.member_solid(m))
         obj.NumberOfPurlins = len(r.purlins)
         obj.PurlinLength = r.purlins[0].length if r.purlins else 0.0
         if obj.ShowRoofPlanes:
@@ -635,6 +770,69 @@ def sync_bucks(wall_set):
     return b
 
 
+class LogMembers:
+    """Floor joists, ceiling beams and the foundation of a wall set, as
+    separate solids (never cut; the logs they pass through are). Created by
+    ``sync_walls`` when the set has any of them."""
+
+    TYPE = "Knut::LogMembers"
+
+    def __init__(self, obj, wall_set):
+        obj.Proxy = self
+        self.setup(obj)
+        obj.WallSet = wall_set
+
+    def setup(self, obj):
+        P = "App::Property"
+        _add(obj, P + "Link", "WallSet", "Members", "The wall set these belong to")
+        _add(obj, P + "Integer", "NumberOfJoists", "Result", "Floor joists", readonly=True)
+        _add(obj, P + "Integer", "NumberOfCeilingBeams", "Result", "Ceiling beams",
+             readonly=True)
+
+    def onDocumentRestored(self, obj):
+        obj.Proxy = self
+        self.setup(obj)
+
+    def dumps(self):
+        return None
+
+    def loads(self, state):
+        return None
+
+    __getstate__ = dumps
+    __setstate__ = loads
+
+    def execute(self, obj):
+        ms = layout_for(obj.WallSet).members if obj.WallSet else []
+        obj.NumberOfJoists = sum(1 for m in ms if m.kind == "joist")
+        obj.NumberOfCeilingBeams = sum(1 for m in ms if m.kind == "ceiling beam")
+        shapes = [geometry.member_solid(m) for m in ms]
+        obj.Shape = Part.makeCompound(shapes) if shapes else Part.Shape()
+
+
+def members_of(wall_set):
+    ms = [o for o in wall_set.InList if is_type(o, LogMembers) and o.WallSet == wall_set]
+    return ms[0] if ms else None
+
+
+def sync_members(wall_set, lay=None):
+    """A LogMembers object exactly when the layout has members (outside recompute)."""
+    lay = lay or layout_for(wall_set)
+    m = members_of(wall_set)
+    doc = wall_set.Document
+    if lay.members and m is None:
+        m = doc.addObject("Part::FeaturePython", "LogMembers")
+        LogMembers(m, wall_set)
+        m.Label = f"{wall_set.Label}_Members"
+        if App.GuiUp:
+            ViewProviderLogWall(m.ViewObject)
+            m.ViewObject.ShapeColor = (0.66, 0.47, 0.28)
+    elif not lay.members and m is not None:
+        doc.removeObject(m.Name)
+        m = None
+    return m
+
+
 # --------------------------------------------------------------------------
 # View providers (GUI only)
 # --------------------------------------------------------------------------
@@ -653,7 +851,9 @@ class ViewProviderLogWallSet:
     def claimChildren(self):
         r = roof_of(self.Object)
         b = bucks_of(self.Object)
+        m = members_of(self.Object)
         return walls_of(self.Object) + ([r] if r else []) + ([b] if b else []) + \
+            ([m] if m else []) + \
             list(getattr(self.Object, "Openings", []) or [])
 
     def getIcon(self):
@@ -742,6 +942,7 @@ def sync_walls(wall_set):
     elif lay.roof is None and r is not None:
         doc.removeObject(r.Name)
     sync_bucks(wall_set)
+    sync_members(wall_set, lay)
     walls = walls_of(wall_set)
     for w in walls[n:]:
         doc.removeObject(w.Name)

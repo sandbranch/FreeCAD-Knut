@@ -119,11 +119,23 @@ def house_check(log, name, ws, check_contact=True):
     import Part
     from freecad.knut import features
 
+    from freecad.knut import geometry, notches
+
     objs = features.walls_of(ws)
     r = features.roof_of(ws)
     if r is not None:
         objs.append(r)
+    mo = features.members_of(ws)
+    if mo is not None:
+        objs.append(mo)
     pieces, plan, lay = log_pieces(ws)
+    # Members (joists, ceiling beams, foundation, rafters, boards) by key.
+    mlist = list(lay.members) + (list(lay.roof.deck) if lay.roof is not None else [])
+    mkeys = {}
+    for i, m in enumerate(mlist):
+        k = ("m", i)
+        pieces[k] = [geometry.member_solid(m)]
+        mkeys[id(m)] = k
     n_obj = sum(len(o.Shape.Solids) for o in objs)
     n_key = sum(len(v) for v in pieces.values())
     log.check(n_obj == n_key, f"{name}: objects hold {n_obj} solids, the plan {n_key}")
@@ -157,5 +169,17 @@ def house_check(log, name, ws, check_contact=True):
         log(f"{name}: contact over {len(gaps)} cut pairs, max gap {g[0]:.2e} mm "
             f"({g[1].kind if g[1] else ''} {g[1].upper if g[1] else ''})")
         log.check(g[0] < 1e-6, f"{name}: every cut pair in contact")
+        mg = []
+        for k, rs in plan.removals.items():
+            for rm in rs:
+                if isinstance(rm, notches.MemberCut) and pieces.get(k):
+                    mk = mkeys[id(rm.member)]
+                    mg.append((Part.makeCompound(pieces[k]).distToShape(
+                        pieces[mk][0])[0], k, mk))
+        if mg:
+            w = max(mg)
+            log(f"{name}: member contact over {len(mg)} log/member pairs, max gap "
+                f"{w[0]:.2e} mm ({w[1]} {w[2]})")
+            log.check(w[0] < 1e-6, f"{name}: every member touches the logs it passes")
     log(f"{name}: warnings {list(ws.Warnings)}")
     return pieces, plan, lay

@@ -102,6 +102,16 @@ PROFILE_KINDS = (PROFILE_ROUND, PROFILE_DLOG, PROFILE_TWO_SIDED, PROFILE_SQUARE)
 #: Profiles with flat vertical faces on both sides (inside and outside).
 FLAT_SIDED = (PROFILE_TWO_SIDED, PROFILE_SQUARE)
 
+#: Interior wall sections. A D-log has its flat face on the inside of an
+#: outer wall, but both faces of an interior wall are inside faces, so by
+#: default interior walls of a D-log house are sawn flat on both sides to the
+#: same wall thickness (``profile_width``, centred on the axis: a "round on
+#: two sides" section). ``INTERIOR_SAME`` keeps the outer walls' section (the
+#: behaviour before 2026-11-29). Other profiles are symmetric, so both give
+#: the same section for them.
+INTERIOR_FLAT_BOTH = "flat_both"
+INTERIOR_SAME = "same"
+
 #: Default sawn/hewn width between the flat faces of a two-sided or square
 #: log, and from the round outside to the flat inside of a D-log, for the
 #: default 250 mm log. K3-Cottage's Swedish Cope example is 200 wide from a
@@ -241,6 +251,14 @@ class Profile:
                            h / 2.0, h / 2.0)
         raise LayoutError(f"unknown profile kind {self.kind!r}")
 
+    def interior_section(self, course_height: float, inside_left: bool = True,
+                         mode: str = INTERIOR_FLAT_BOTH) -> Section:
+        """Section for interior walls (see ``INTERIOR_FLAT_BOTH``)."""
+        if self.kind == PROFILE_DLOG and mode == INTERIOR_FLAT_BOTH:
+            W = self.width if self.width is not None else DEFAULT_PROFILE_WIDTH
+            return Section(PROFILE_TWO_SIDED, self.diameter / 2.0, W / 2.0, W / 2.0)
+        return self.section(course_height, inside_left)
+
     def check(self, course_height: float) -> List[str]:
         """Problems that make the profile impossible (raised) or odd (returned)."""
         R = self.diameter / 2.0
@@ -314,18 +332,69 @@ class LogParams:
     #: other wall, projecting outside like a corner) or ``TEE_BLIND`` (the
     #: logs stop at the other wall's axis, a blind notch).
     tee_joint: str = "through"
+    #: Interior wall section: ``INTERIOR_FLAT_BOTH`` or ``INTERIOR_SAME``.
+    interior_section: str = INTERIOR_FLAT_BOTH
     #: Gable roof: indices of the outer walls that carry a log gable (empty:
     #: no roof). Their neighbours at both ends are the eaves walls.
     gable_walls: Sequence[int] = ()
     roof_pitch: float = 27.0
     #: Purlins project this far past the gable's outer face.
     gable_overhang: float = 500.0
-    #: Roof surface reaches this far past the eaves wall's outer face.
-    eaves_overhang: float = 500.0
-    #: Side purlins on each roof side, between the eaves and the ridge.
+    #: Roof surface reaches this far past the eaves wall's outer face
+    #: (Sjömar 1988 p. 163: "taksprånget 40-50 cm").
+    eaves_overhang: float = 450.0
+    #: Side purlins on each roof side, between the eaves and the ridge
+    #: (only when ``purlin_courses`` is 0: evenly spaced).
     purlin_count: int = 1
-    purlin_diameter: float = 250.0
+    #: Side purlins sit in the seams between gable courses, one every this
+    #: many courses counted down from the ridge (no.wikipedia Åstak: "som
+    #: oftest ... over annenhver stokk"); 0 = ``purlin_count`` evenly spaced.
+    purlin_courses: int = 2
+    #: Top diameter (Sjömar 1988 Fig. 98: 22-23 cm for a 7-8 m span).
+    purlin_diameter: float = 220.0
     ridge_purlin: bool = True
+    #: How a purlin passes through the gable: ``"neck"`` (squared neck in a
+    #: rectangular cut-out spanning the course seam, Sjömar Fig. 98 C/D) or
+    #: ``"whole"`` (gable logs scribed around the whole round purlin).
+    purlin_joint: str = "neck"
+    #: Squared neck width and height; 0 = 0.5 and 0.6 of the purlin diameter.
+    purlin_neck_width: float = 0.0
+    purlin_neck_height: float = 0.0
+    #: Roof deck: ``"none"``, ``"boards"`` (reistro on the purlins) or
+    #: ``"rafters"`` (ås-sparrtak: rafters on the purlins, purlins one
+    #: rafter depth below the gable top).
+    roof_deck: str = "none"
+    board_thickness: float = 35.0
+    board_width: float = 150.0
+    rafter_width: float = 75.0
+    rafter_height: float = 150.0
+    rafter_spacing: float = 600.0
+    #: Floor joists and ceiling beams span between ``beam_walls`` (two
+    #: parallel walls), let in at a course seam of the first of them.
+    beam_walls: Sequence[int] = ()
+    floor_joists: bool = False
+    #: Seam above this course of the bearing wall (0: sill and course 1).
+    joist_course: int = 0
+    joist_width: float = 150.0
+    joist_height: float = 200.0
+    joist_spacing: float = 800.0
+    #: ``"through"`` (ends flush with the bearing walls' outer faces,
+    #: visible outside) or ``"axis"`` (housed to the bearing wall axis).
+    joist_ends: str = "through"
+    ceiling_beams: bool = False
+    #: Seam below this many courses from the top of the bearing wall
+    #: (1: under the top log, the väggband).
+    ceiling_course: int = 1
+    ceiling_width: float = 150.0
+    ceiling_height: float = 200.0
+    ceiling_spacing: float = 800.0
+    #: Foundation under the walls: ``"none"``, ``"stones"`` (corner stones
+    #: under every corner) or ``"wall"`` (a continuous foundation wall).
+    foundation: str = "none"
+    foundation_height: float = 300.0
+    #: The sill's outer face stands this far outside the foundation wall
+    #: (Fokus på tre 44: "ca. 30 mm utenfor grunnmuren").
+    foundation_setback: float = 30.0
     #: Settling allowance (percent of an opening's frame height) below
     #: which an opening's settling space is reported; 0 = no check.
     settling_allowance: float = 3.0
@@ -483,6 +552,8 @@ class Layout:
     warnings: List[str] = field(default_factory=list)
     #: Gable roof (``roof.Roof``) when ``params.gable_walls`` is set.
     roof: Optional[object] = None
+    #: Floor joists, ceiling beams, foundation (``members.Member``).
+    members: list = field(default_factory=list)
 
     @property
     def logs(self) -> List[Log]:
@@ -693,13 +764,18 @@ def compute_layout(points: Sequence[Point2], params: LogParams, closed: bool = T
         walls.append(wall)
 
     if extra_walls:
-        _add_interior_walls(walls, corners, warnings, extra_walls, params, n_logs, section)
+        _add_interior_walls(walls, corners, warnings, extra_walls, params, n_logs,
+                            profile.interior_section(H, inside_left, params.interior_section))
 
     lay = Layout(params, closed, walls, corners, n_logs, warnings)
     if params.gable_walls:
         from .roof import plan_roof
 
         lay.roof = plan_roof(lay, params, warnings)
+    if params.floor_joists or params.ceiling_beams or params.foundation != "none":
+        from .members import plan_members
+
+        lay.members = plan_members(lay, warnings)
     return lay
 
 

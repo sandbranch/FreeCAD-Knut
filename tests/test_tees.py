@@ -91,3 +91,26 @@ def test_tee_close_to_a_corner_warns():
     assert not any("from a corner" in w for w in lt.warnings)
     lt = lay([((3000, 0), (3000, 4000)), ((3200, 0), (3200, 4000))])
     assert any("another junction" in w for w in lt.warnings)
+
+
+def test_dlog_interior_walls_flat_both_sides():
+    from freecad.knut.layout import INTERIOR_SAME, PROFILE_DLOG, PROFILE_TWO_SIDED
+
+    lt = lay([((3000, 0), (3000, 4000))], profile_kind=PROFILE_DLOG, profile_width=200)
+    outer, inner = lt.walls[0].logs[1].section, lt.walls[4].logs[1].section
+    assert outer.kind == PROFILE_DLOG and not outer.flat_sides
+    # both faces flat, 200 thick like the outer walls, centred, same top/bottom
+    assert inner.kind == PROFILE_TWO_SIDED and inner.flat_sides
+    assert inner.u_left == pytest.approx(100) and inner.u_right == pytest.approx(100)
+    assert inner.above == outer.above and inner.below == outer.below
+    assert lt.walls[4].logs[1].z == pytest.approx(lt.walls[4].logs[1].z)
+    # the old behaviour on request
+    ls = lay([((3000, 0), (3000, 4000))], profile_kind=PROFILE_DLOG, profile_width=200,
+             interior_section=INTERIOR_SAME)
+    assert ls.walls[4].logs[1].section == ls.walls[0].logs[1].section
+    # symmetric profiles are unaffected
+    lr = lay([((3000, 0), (3000, 4000))])
+    assert lr.walls[4].logs[1].section == lr.walls[0].logs[1].section
+    # the plan stays notchable: every tee crossing gets cuts
+    plan = N.plan_notches(lt, N.NOTCH_SADDLE)
+    assert any(c.upper[0] == 4 or c.lower[0] == 4 for c in plan.all_cuts)

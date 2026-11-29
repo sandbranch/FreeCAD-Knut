@@ -91,7 +91,8 @@ try:
     doc.recompute()
     faces = roof.Shape.Faces
     planes = [f for f in faces if f.Surface.__class__.__name__ == "Plane" and f.Area > 1e6]
-    check(len(roof.Shape.Solids) == 3 and len(planes) >= 2, "roof planes shown as faces")
+    check(len(roof.Shape.Solids) == len(lay.roof.purlins) and len(planes) >= 2,
+          f"roof planes shown as faces ({len(lay.roof.purlins)} purlins at pitch 35)")
     yb = min(v.Point.y for f in planes for v in f.Vertexes)
     check(abs(yb + D / 2 + 600) < 1e-6, "roof plane reaches the eaves overhang")
 
@@ -102,6 +103,7 @@ try:
     ws = [o for o in doc.Objects if features.is_type(o, features.LogWallSet)][0]
     check(list(ws.GableWalls) == [1, 3] and abs(ws.RoofPitch.Value - 35) < 1e-9,
           "gable settings kept over save/reopen")
+    ws.PurlinCourses = 0  # evenly spaced, PurlinCount per side
     ws.PurlinCount = 2
     ws.RidgePurlin = False
     doc.recompute()
@@ -157,7 +159,8 @@ try:
     w0 = [r for r in rows if r.wall == 0 and r.kind == "log"][0]
     check(abs(w0.stock_length - w0.axis_length) < 1e-3, "plain log: stock = axis length")
     pu = [r for r in rows if r.kind == "purlin"]
-    check(len(pu) == 3 and all(abs(r.stock_length - r.axis_length) < 1e-3 for r in pu),
+    check(len(pu) == len(lay.purlins) > 0 and
+          all(abs(r.stock_length - r.axis_length) < 1e-3 for r in pu),
           "purlins: stock = axis length")
     door = [r for r in rows if r.wall == 0 and r.openings == 1]
     check(door and all(r.pieces == 2 for r in door), "door logs: 1 opening, 2 pieces")

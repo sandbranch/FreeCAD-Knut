@@ -427,7 +427,18 @@ class RoofCut:
                                        + (y - self.point[1]) * self.normal[1])
 
 
-Removal = object  # Neck, TopHak, PlaneHak, BoxCut or RoofCut
+@dataclass(frozen=True)
+class MemberCut:
+    """Own removal of a wall log: the shape of a member (floor joist,
+    ceiling beam, rafter, roof board, foundation block; ``members.Member``)
+    that passes through it. The member stays whole."""
+
+    member: object
+    s0: float = -math.inf
+    s1: float = math.inf
+
+
+Removal = object  # Neck, TopHak, PlaneHak, BoxCut, RoofCut or MemberCut
 
 #: ILBA 2000, 5.F: openings at least 25.4 cm (10 in) plus half the log
 #: diameter from the centreline of an intersecting wall.
@@ -454,14 +465,15 @@ class NotchPlan:
     def tool_removals(self, cut: Cut) -> List[Removal]:
         """The lower log's own removals that fall inside the tool span.
 
-        Opening boxes and slots are left out: a tool that keeps more than
+        Opening boxes, slots and member cuts (joists, rafters, boards) are
+        left out: a tool that keeps more than
         the lower log only removes more from the upper one (never causes
         interference), and logs are grooved and notched along their whole
         length before openings are sawn, so the header over a door keeps its
         full groove.
         """
         return [r for r in self.removals.get(cut.lower, [])
-                if not isinstance(r, BoxCut)
+                if not isinstance(r, (BoxCut, MemberCut))
                 and r.s1 > cut.s0 + EPS and r.s0 < cut.s1 - EPS]
 
     @property
@@ -847,9 +859,36 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
             )
     if layout.roof is not None:
         _plan_roof_cuts(layout, plan)
+    _plan_member_cuts(layout, plan)
     for op in openings:
         _plan_opening(layout, plan, op)
     return plan
+
+
+def _plan_member_cuts(layout: Layout, plan: NotchPlan) -> None:
+    """Every wall log a member passes through loses the member's shape."""
+    from .members import member_hits_log
+
+    ms = list(getattr(layout, "members", []) or [])
+    if layout.roof is not None:
+        ms += list(layout.roof.deck)
+    if not ms:
+        return
+    bearing = {int(i) for i in (layout.params.beam_walls or ())}
+    odd = set()
+    gables = set(layout.roof.gable_walls) if layout.roof is not None else set()
+    for m in ms:
+        for lg in layout.logs:
+            # Gable wall logs are cut to the roof planes, below the deck.
+            if m.kind in ("rafter", "board") and lg.wall in gables:
+                continue
+            if member_hits_log(m, lg):
+                plan.removals.setdefault(key(lg), []).append(MemberCut(m))
+                if m.kind in ("joist", "ceiling beam") and lg.wall not in bearing:
+                    odd.add((m.kind, lg.wall))
+    for kind, w in sorted(odd):
+        plan.warnings.append(f"{kind}s pass through wall {w}, which is not a bearing wall; "
+                             "its logs are cut around them")
 
 
 def _plan_roof_cuts(layout: Layout, plan: NotchPlan) -> None:
@@ -882,8 +921,19 @@ def _plan_roof_cuts(layout: Layout, plan: NotchPlan) -> None:
             ax, ay = wall.start[0] - px0, wall.start[1] - py0
             t = (ax * wy - ay * wx) / den  # along the purlin to the gable axis
             ang = math.degrees(math.asin(min(1.0, abs(den))))
+            if roof.neck is not None and wall.logs:
+                # Squared neck through the gable (Sjömar 1988 Fig. 98 C):
+                # over the gable's thickness along the purlin.
+                half = wall.logs[0].half_width / max(abs(den), 1e-6)
+                B, H2 = roof.neck
+                plan.removals.setdefault(key(pu), []).append(
+                    Neck(-1, t - half, t + half, Hexagon(B, B, H2 / 2.0)))
+            # Through the gable only the neck remains of the purlin.
+            p_lo, p_hi = pu.bottom, pu.top
+            if roof.neck is not None:
+                p_lo, p_hi = pu.z - roof.neck[1] / 2.0, pu.z + roof.neck[1] / 2.0
             for lg in wall.logs:
-                if lg.top > pu.bottom + EPS and pu.top > lg.bottom + EPS:
+                if lg.top > p_lo + EPS and p_hi > lg.bottom + EPS:
                     reach = notch_half_extent(pu.diameter, 2 * lg.half_width, ang) + \
                         _SADDLE_MARGIN * pu.diameter
                     plan.cuts.setdefault(key(lg), []).append(
