@@ -72,3 +72,44 @@ def test_totals_by_diameter_and_csv():
     lines = text.splitlines()
     assert lines[0].startswith("label,wall,course,kind")
     assert len(lines) == 1 + len(rows) + 1 + 1 + 2
+
+
+def test_members_in_the_log_list():
+    p = dict(log_count=6, gable_walls=(1, 3), roof_deck="rafters", beam_walls=(0, 2),
+             floor_joists=True, joist_joint="dovetail", ceiling_beams=True,
+             foundation="wall")
+    lt = compute_layout(rectangle(6000, 4000), LogParams(**p))
+    op = N.Opening(wall=0, offset=1000, width=900, sill=0, height=2000, slot_width=38,
+                   slot_depth=100, buck=50)
+    rows = C.log_rows(lt, N.plan_notches(lt, openings=[op])) + C.member_rows(lt, [op])
+    mem = [r for r in rows if r.is_member]
+    kinds = {r.kind for r in mem}
+    assert kinds == {"joist", "ceiling beam", "rafter", "buck"}  # no foundation
+    js = [r for r in mem if r.kind == "joist"]
+    assert [r.label for r in js] == [f"J{i + 1}" for i in range(len(js))]
+    j = js[0]
+    assert j.width == 150 and j.height == 200 and j.start_joint == "dovetail"
+    assert j.axis_length == pytest.approx(4000 + 2 * 125)
+    # dovetail: four tail triangles off the box
+    tail = 125.0
+    assert j.raw_volume == pytest.approx((j.axis_length * 150 - 4 * 0.5 * tail * 25.4) * 200)
+    raf = [r for r in mem if r.kind == "rafter"][0]
+    assert raf.width == 75 and raf.height == 150
+    m = [m for m in lt.roof.deck][0]
+    assert raf.raw_volume == pytest.approx(m.volume)
+    # rafter: length along the slope times section (a parallelogram face)
+    assert raf.raw_volume == pytest.approx(raf.axis_length * 75 * 150, rel=1e-9)
+    bucks = [r for r in mem if r.kind == "buck"]
+    assert len(bucks) == 2 and bucks[0].axis_length == pytest.approx(2000)
+    # flange 50 x 250 plus comb 38 x 100, 2000 high
+    assert bucks[0].raw_volume == pytest.approx((50 * 250 + 38 * 100) * 2000)
+    # log totals unchanged by members; member totals per kind and section
+    assert sum(t.count for t in C.totals(rows)) == len(rows) - len(mem)
+    mt = C.member_totals(rows)
+    assert {(t.kind, t.width, t.height) for t in mt} >= {("joist", 150, 200),
+                                                          ("rafter", 75, 150)}
+    assert sum(t.count for t in mt) == len(mem)
+    text = C.to_csv(rows)
+    assert "member,width,height,count" in text
+    line = [ln for ln in text.splitlines() if ln.startswith("J1,")][0]
+    assert line.split(",")[5] == ""  # no diameter for sawn members

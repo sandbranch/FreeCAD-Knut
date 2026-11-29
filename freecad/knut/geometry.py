@@ -84,9 +84,18 @@ def section_face(sec, clip_above=None):
     y0, y1 = -lim(sec.bottom), lim(sec.top)
     if clip_above is not None:
         y0 = max(y0, clip_above)
-    box = Part.Face(Part.makePolygon([App.Vector(x0, y0, 0), App.Vector(x1, y0, 0),
-                                      App.Vector(x1, y1, 0), App.Vector(x0, y1, 0),
-                                      App.Vector(x0, y0, 0)]))
+    t = sec.taper
+    if t:
+        # Trapezoid (hewn sill): sides lean in going up. Stop the box 1 mm
+        # above the section top (the circle trims it there) so its corners
+        # never meet the circle.
+        y1 = min(y1, sec.above + 1.0)
+        pts = [(-(sec.right - t * y0), y0), (sec.left - t * y0, y0),
+               (sec.left - t * y1, y1), (-(sec.right - t * y1), y1)]
+    else:
+        pts = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    vs = [App.Vector(x, y, 0) for x, y in pts]
+    box = Part.Face(Part.makePolygon(vs + [vs[0]]))
     if sec.radius is None:
         return box
     disc = Part.Face(Part.Wire(Part.makeCircle(sec.radius, App.Vector(), App.Vector(0, 0, 1),
@@ -357,7 +366,8 @@ def _r(x):
 def _sec_sig(sec):
     def f(x):
         return None if x is None or x == float("inf") else _r(x)
-    return (sec.kind, f(sec.radius), f(sec.left), f(sec.right), f(sec.top), f(sec.bottom))
+    return (sec.kind, f(sec.radius), f(sec.left), f(sec.right), f(sec.top), f(sec.bottom),
+            _r(sec.taper))
 
 
 def _hex_sig(h):

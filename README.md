@@ -251,17 +251,42 @@ interior walls.
   way, `CeilingCourse` seams below the top of the bearing wall (1: under
   the top log; Sjömar p. 157: tie beams laid in "under väggbandet"). The
   wall logs they pass are cut around them; joists and beams stay whole
-  (a `LogMembers` object). Jonsson 2021 describes joists dovetailed into
-  the sill logs (*laxstjärt*); that dovetail is not modelled, the housing
-  is square. Joist and beam sizes are chosen.
+  (a `LogMembers` object). `JoistJoint` *Dovetail (laxstjärt)* lets each
+  joist end into the bearing logs from above as a dovetail in plan: one
+  inch (`JoistTailTaper` 25.4) narrower on each side at the neck, full
+  width at the end (Jonsson 2021, Figs. 30 to 34: "En tum in markeras på
+  var sin sida", then drawn "ut till noll"), so the wall cannot spread
+  off the joist. Jonsson takes the tail length from the width of his
+  measuring stick; `JoistTailLength` 0 uses half the bearing log's width
+  (chosen). Joist and beam sizes are chosen.
 * **Foundation** (`Foundation`): *Corner stones* under every corner and
   T-junction (Sjömar p. 86: houses carried on stones under the corner
   chains), or a *Foundation wall* under every wall, `FoundationHeight`
   high (300: Fokus på tre 44 wants the sill at least 0.3 m above ground),
   its outer face `FoundationSetback` inside the sill's (30 mm: "ca. 30 mm
-  utenfor grunnmuren"). The sill sits on it. The sill itself is still an
-  ordinary course: sources say it is thicker than the other logs and often
-  hewn to a trapezoid (Sjömar p. 88), which is not modelled.
+  utenfor grunnmuren"). The sill sits on it; under whole sills at two
+  heights (below) each wall's foundation stops under its own sill.
+* **Sill** (*syll*, group *Sill*): `SillType` *Thicker round log* or
+  *Hewn trapezoid* makes course 0 of every wall a sill. Sjömar 1988 p. 82:
+  "När den ursprungliga syllen finns kvar är den grövre än övrigt
+  väggtimmer och ofta trapetshuggen" (Fig. 42); his glossary has *stånda*,
+  "Planhugga syllens undersida" (hew the sill's underside flat). The hewn
+  sill has a flat underside `SillBottomWidth` wide, sides leaning in to
+  `SillTopWidth` at the section top (`SillHeight`) and the round top of a
+  `SillDiameter` log. Every course above rises by the sill's extra height,
+  so course 1 meets the sill's top as it would an ordinary log and the
+  crossing walls stay half a course apart; the notch rule, grooves and
+  corner joints (saddle, Nordic knut, enkelhak) work unchanged. With
+  dovetails (flush corners) the sill stays an ordinary log, with a
+  warning. The ILBA projection follows the wider sill. `HalfSill` (on):
+  the half-start walls begin with a *halvsyll* on a level base (Sjömar
+  p. 82: "Idag grundlägger man oftast på jämnhöga grundmurar. Då timrar
+  man in halvsyllar i tvärväggarna", Fig. 42 F; Andersson 2016 Fig. 4.3,
+  4.4). Off: whole sills everywhere, the half-start walls' sills half a
+  course lower (Sjömar Fig. 42 E, "Syllvarv med undersidan i olika höjd";
+  Andersson Fig. 4.2). No source gives sill dimensions: the defaults
+  (1.2 D round, 1.4 D hewn with height 0.8, bottom 0.75 and top 0.5 of
+  the sill diameter) were read off Sjömar Fig. 42 by eye.
 
 ![Gable house: gable logs cut to a 27 degree roof, two side purlins and a ridge purlin](docs/images/knut_gable_iso.png)
 
@@ -287,17 +312,30 @@ interior walls.
 
 ![D-log house: interior wall sawn flat on both sides](docs/images/knut_dloginterior_section.png)
 
+![Hewn trapezoid sills at a corner: whole sill and half sill on a foundation wall, dovetailed joist ends](docs/images/knut_sill_corner.png)
+
+![Section through the long wall: hewn sill on the foundation wall](docs/images/knut_sill_section.png)
+
+![Dovetailed joist ends let into the sill from above (cut at the sill seam)](docs/images/knut_sill_dovetail.png)
+
 * **Log list** (command *Log list* with a wall set or wall selected, or
   `features.log_list(ws)` / `make_log_list_sheet(ws)` /
   `write_log_list_csv(ws, path)`): one row per log and purlin with a mark
-  (`W<wall>-<course>`, `P<n>`), wall, course, kind (log, half log, gable
-  log, purlin), profile, diameter, width, height, axis length (projections
+  (`W<wall>-<course>`, `P<n>`), wall, course, kind (log, half log, sill,
+  half sill, gable log, purlin), profile, diameter, width, height, axis length (projections
   included), stock length (measured on the finished pieces, so gable logs
   come out shorter), the joint at each end (notch type, T-junction, free
   end), the groove (scribed, flat, none), notches along the log (T-junction
   hosts, purlins), openings sawn through it, pieces, raw volume (section x
-  axis length) and net volume (the finished solids). Below the rows:
-  count, total length and volume per diameter. The command fills a
+  axis length) and net volume (the finished solids). Then one row per
+  sawn member: floor joists `J<n>`, ceiling beams `B<n>`, rafters `R<n>`,
+  roof boards `T<n>` and opening bucks `K<n>` with their size (`sawn W x
+  H`), length (rafters and boards along the slope), end joint (through,
+  housed, dovetail, on the purlins, in the jamb slot) and exact volume;
+  members are never cut, so stock = length and net = raw. Foundation
+  blocks are masonry and left out. Below the rows: count, total length
+  and volume per log diameter, then per member kind and section. The
+  command fills a
   Spreadsheet (refreshed in place on the next run) and, when the document
   is saved, writes `<document>_<wall set>_loglist.csv` next to it.
 * After notching no two logs intersect (checked: zero common volume between
@@ -609,7 +647,8 @@ artifact for 7 days.
   continuous over a cross wall (Fig. 98); eaves "taksprånget 40-50 cm"
   (p. 163); decking let into the eaves log (Fig. 100 B); tie beams under
   the top log (p. 157); stones under the corners (p. 86); the sill thicker
-  and often hewn to a trapezoid (p. 88).
+  and often hewn to a trapezoid, half sills on level foundations, sills
+  at different heights (p. 82, Fig. 42); *stånda* (glossary).
 * G. Andersson (ed.), *Timmerbyggnader: Tematiska undersökningar av
   traditionella timringsmetoder*, Hantverkslaboratoriet, Göteborgs
   universitet 2016, https://gupea.ub.gu.se/handle/2077/41561 : purlins
@@ -624,8 +663,17 @@ artifact for 7 days.
   under sod roofs; purlins laftet into the gable, "som oftest ... over
   annenhver stokk"; reistro from ridge to eaves on åstak; boards preferably
   over 1.5 in (3.5 cm) under sod.
-* G. Jonsson, *Traditionell timring*, BA thesis, Göteborgs universitet
-  2021, p. 36: floor joists dovetailed into the lower sill logs.
+* G. Jonsson, *Traditionell timring: En studie kring en förindustriell
+  verktygslåda*, BA thesis, Göteborgs universitet 2021,
+  https://gupea.ub.gu.se/server/api/core/bitstreams/1ef6ed40-da68-4a9e-94b6-7dec7173e194/content :
+  floor joists bound into the lower sills with a dovetail (*laxstjärt*),
+  marked one inch in on each side and drawn out to nothing at the end,
+  its length the width of a measuring stick (pp. 36 to 38, Figs. 30 to
+  34; Fig. 50: sill course laid, joists let in).
+* G. Andersson (ed.) 2016 (above), pp. 68 to 69, Figs. 4.2 to 4.4: the
+  sill course may start on the long or the short walls, a whole sill one
+  course lower on sloping ground, or an extra half log under the long or
+  short walls on a level foundation.
 * Riksantikvaren, *Know your house: Log buildings*: joist centre distance
   formerly 0.8 to 1.0 m.
 * Treteknisk, *Fokus på tre* 44: sill at least 0.3 m above ground, its

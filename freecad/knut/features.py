@@ -52,6 +52,10 @@ JOIST_END_LABELS = {"Through (ends visible outside)": "through",
                     "Housed to the wall axis": "axis"}
 FOUNDATION_LABELS = {"None": "none", "Corner stones": "stones",
                      "Foundation wall": "wall"}
+SILL_LABELS = {"Same as wall logs": "same", "Thicker round log": "round",
+               "Hewn trapezoid (Sjömar Fig. 42)": "trapezoid"}
+JOIST_JOINT_LABELS = {"Square housing": "housed",
+                      "Dovetail (laxstjärt, Jonsson 2021)": "dovetail"}
 INTERIOR_LABELS = {"Flat both sides": INTERIOR_FLAT_BOTH,
                    "Same as outer walls": INTERIOR_SAME}
 #: Enumeration labels shown in the property editor -> notches.NOTCH_* codes.
@@ -156,6 +160,26 @@ class LogWallSet:
         _add(obj, P + "Length", "Projection", "Logs",
              "Projection past corners in ProjectionMode 'Fixed'", 355.0)
         _add(obj, P + "Length", "BaseElevation", "Logs", "Elevation of the sill plane", 0.0)
+        _add(obj, P + "Enumeration", "SillType", "Sill",
+             "Lowest course (syll). Sjömar 1988 p. 82: the sill is thicker than the other "
+             "wall logs and often hewn to a trapezoid (Fig. 42). Thicker round log: "
+             "SillDiameter. Hewn trapezoid: flat underside, sides leaning in, round top")
+        _set_enum(obj, "SillType", list(SILL_LABELS), "Same as wall logs")
+        _add(obj, P + "Length", "SillDiameter", "Sill",
+             "Sill log diameter; 0 = 1.2 x Diameter (round) or 1.4 x Diameter (hewn), "
+             "chosen (no source gives a number)", 0.0)
+        _add(obj, P + "Length", "SillHeight", "Sill",
+             "Hewn sill: section height (underside hewn flat); 0 = 0.8 x SillDiameter", 0.0)
+        _add(obj, P + "Length", "SillBottomWidth", "Sill",
+             "Hewn sill: width of the flat underside; 0 = 0.75 x SillDiameter", 0.0)
+        _add(obj, P + "Length", "SillTopWidth", "Sill",
+             "Hewn sill: width between the sloped sides at the section top; 0 = 0.5 x "
+             "SillDiameter", 0.0)
+        _add(obj, P + "Bool", "HalfSill", "Sill",
+             "Walls that start half a course up begin with a half sill (halvsyll) on the "
+             "level base plane (Sjömar p. 82, Fig. 42 F). Off: whole sills everywhere, the "
+             "half-start walls' sills half a course lower, below the base plane (Fig. 42 E: "
+             "undersides at different heights)", True)
         _add(obj, P + "Enumeration", "Profile", "Profile",
              "Log cross-section. Round; D-log (round outside, flat inside); round on two "
              "sides (flat inside and outside, round top and bottom, K3 'Swedish Cope'); "
@@ -281,6 +305,16 @@ class LogWallSet:
              "Through: joist ends flush with the bearing walls' outer faces, visible "
              "outside (Andersson 2016 p. 70). Housed: they stop at the wall axis")
         _set_enum(obj, "JoistEnds", list(JOIST_END_LABELS), "Through (ends visible outside)")
+        _add(obj, P + "Enumeration", "JoistJoint", "Floor",
+             "How the floor joists are let into the bearing logs. Square housing, or a "
+             "dovetail (laxstjärt) let in from above: one inch narrower at the neck on each "
+             "side, full width at the end (Jonsson 2021, Figs. 30 to 34)")
+        _set_enum(obj, "JoistJoint", list(JOIST_JOINT_LABELS), "Square housing")
+        _add(obj, P + "Length", "JoistTailLength", "Floor",
+             "Dovetail length from the joist end; 0 = half the bearing log's width (chosen)",
+             0.0)
+        _add(obj, P + "Length", "JoistTailTaper", "Floor",
+             "Dovetail narrowing per side at the neck (Jonsson 2021: one inch)", 25.4)
         _add(obj, P + "Bool", "CeilingBeams", "Floor",
              "Ceiling / tie beams across the house at a course seam of the bearing walls "
              "(Sjömar 1988 p. 157: laid in under the top log)", False)
@@ -426,6 +460,15 @@ def params_for(obj):
         ceiling_width=_val(obj, "CeilingWidth", 150.0),
         ceiling_height=_val(obj, "CeilingHeight", 200.0),
         ceiling_spacing=_val(obj, "CeilingSpacing", 800.0),
+        joist_joint=JOIST_JOINT_LABELS.get(getattr(obj, "JoistJoint", ""), "housed"),
+        joist_tail_length=_val(obj, "JoistTailLength", 0.0),
+        joist_tail_taper=_val(obj, "JoistTailTaper", 25.4),
+        sill_kind=SILL_LABELS.get(getattr(obj, "SillType", ""), "same"),
+        sill_diameter=_val(obj, "SillDiameter", 0.0),
+        sill_height=_val(obj, "SillHeight", 0.0),
+        sill_bottom_width=_val(obj, "SillBottomWidth", 0.0),
+        sill_top_width=_val(obj, "SillTopWidth", 0.0),
+        half_sill=bool(getattr(obj, "HalfSill", True)),
         foundation=FOUNDATION_LABELS.get(getattr(obj, "Foundation", ""), "none"),
         foundation_height=_val(obj, "FoundationHeight", 300.0),
         foundation_setback=_val(obj, "FoundationSetback", 30.0),
@@ -993,7 +1036,8 @@ def make_wall_set(points=None, base=None, closed=True, doc=None, interior=(), **
 def log_list(wall_set):
     """Rows of ``cutlist.LogRow`` for every log and purlin of ``wall_set``,
     with stock length (extent of the finished pieces along the log axis)
-    and net volume measured on the finished solids."""
+    and net volume measured on the finished solids, then one row per
+    member (joist, ceiling beam, rafter, roof board, buck)."""
     from . import cutlist
 
     lay = layout_for(wall_set)
@@ -1011,6 +1055,8 @@ def log_list(wall_set):
             for e in sol.Edges:
                 s += [(p - start).dot(d) for p in e.discretize(24)]
         row.stock_length = (max(s) - min(s)) if s else 0.0
+    # Joists, ceiling beams, rafters, roof boards and bucks: never cut.
+    rows += cutlist.member_rows(lay, openings_for(wall_set))
     return rows
 
 
@@ -1061,5 +1107,13 @@ def make_log_list_sheet(wall_set, rows=None, name="LogList"):
         for c, v in enumerate([t.diameter, t.count, round(t.length / 1000, 3),
                                round(t.volume / 1e9, 4), round(t.raw_volume / 1e9, 4)]):
             put(r0 + i, c, v)
+    mt = cutlist.member_totals(rows)
+    if mt:
+        r1 = r0 + len(cutlist.totals(rows)) + 2
+        for c, h in enumerate(cutlist.MEMBER_TOTAL_COLUMNS):
+            put(r1, c, h)
+        for i, line in enumerate(cutlist.member_total_lines(mt), start=1):
+            for c, v in enumerate(line):
+                put(r1 + i, c, v)
     doc.recompute()
     return sheet

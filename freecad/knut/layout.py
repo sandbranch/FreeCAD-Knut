@@ -120,6 +120,56 @@ DEFAULT_PROFILE_WIDTH = 200.0
 
 INF = math.inf
 
+#: Sill (Swedish *syll*, the lowest course). Sjömar 1988 p. 82: "När den
+#: ursprungliga syllen finns kvar är den grövre än övrigt väggtimmer och ofta
+#: trapetshuggen" (thicker than the wall logs and often hewn to a
+#: trapezoid, Fig. 42). ``SILL_SAME``: the sill is an ordinary log (the
+#: behaviour before 2026-11-29); ``SILL_ROUND``: a thicker round log;
+#: ``SILL_TRAPEZOID``: hewn flat underneath (*stånda*: "Planhugga syllens
+#: undersida", Sjömar's glossary) with sides leaning in, top left round.
+SILL_SAME = "same"
+SILL_ROUND = "round"
+SILL_TRAPEZOID = "trapezoid"
+SILL_KINDS = (SILL_SAME, SILL_ROUND, SILL_TRAPEZOID)
+#: Sill diameter as a multiple of the log diameter when not given: no
+#: source gives a number; about 1.2 read off Sjömar Fig. 42 C by eye (sill
+#: about 70 wide against a 60 wide log above it).
+DEFAULT_SILL_FACTOR = 1.2
+#: A hewn sill loses wood to its flat faces, so it is cut from a bigger log
+#: (chosen: 1.4 D, so its flat underside is wider than the wall logs).
+DEFAULT_TRAPEZOID_SILL_FACTOR = 1.4
+#: Trapezoid sill defaults as fractions of the sill diameter (chosen, read
+#: off Sjömar Fig. 42 A and C by eye): height 0.8 (underside hewn flat by
+#: 0.2, where the log is 0.8 wide), bottom width 0.75 (just inside that),
+#: top width 0.5 (measured at the section's top; the round top of the log
+#: trims the upper corners).
+SILL_HEIGHT_FACTOR = 0.8
+SILL_BOTTOM_FACTOR = 0.75
+SILL_TOP_FACTOR = 0.5
+
+
+def sill_section(kind: str, diameter: float, height: float = 0.0, bottom_width: float = 0.0,
+                 top_width: float = 0.0) -> Optional[Section]:
+    """The sill's section (None for ``SILL_SAME``)."""
+    if kind == SILL_SAME:
+        return None
+    if kind not in SILL_KINDS:
+        raise LayoutError(f"unknown sill kind {kind!r}")
+    R = diameter / 2.0
+    if kind == SILL_ROUND:
+        return Section(PROFILE_ROUND, R)
+    hs = height or SILL_HEIGHT_FACTOR * diameter
+    wb = bottom_width or SILL_BOTTOM_FACTOR * diameter
+    wt = top_width or SILL_TOP_FACTOR * diameter
+    if not 0 < hs <= diameter:
+        raise LayoutError(f"sill height {hs:g} must be between 0 and the sill diameter")
+    if wb <= 0 or wt <= 0:
+        raise LayoutError("sill widths must be positive")
+    below = hs - R  # flat underside, measured from the axis
+    t = (wb - wt) / (2.0 * hs)
+    half = wb / 2.0 - t * below  # half width at the axis
+    return Section("sill", R, half, half, INF, below, t)
+
 
 @dataclass(frozen=True)
 class Section:
@@ -140,6 +190,11 @@ class Section:
     right: float = INF
     top: float = INF
     bottom: float = INF
+    #: Side faces lean in going up (a trapezoid, the hewn sill of Sjömar
+    #: 1988 Fig. 42): at height ``v`` the box reaches ``left - taper * v``
+    #: and ``right - taper * v``, so ``left``/``right`` are the half widths
+    #: at the axis. 0 = vertical faces.
+    taper: float = 0.0
 
     def _r(self) -> float:
         return INF if self.radius is None else self.radius
@@ -147,8 +202,28 @@ class Section:
     @property
     def is_round(self) -> bool:
         """A plain full circle (the fast cylinder path in the geometry)."""
-        return self.radius is not None and all(
+        return self.radius is not None and self.taper == 0.0 and all(
             x >= self.radius for x in (self.left, self.right, self.top, self.bottom))
+
+    def _max_lateral(self, side: float) -> float:
+        """Largest extent on one side (``side`` = left or right at the axis)."""
+        r = self._r()
+        if self.taper == 0.0:
+            return min(r, side)
+        lo, hi = -self.below, self.above
+
+        def f(v):
+            c = math.sqrt(max(r * r - v * v, 0.0)) if r < INF else INF
+            return min(c, side - self.taper * v)
+
+        # min of a concave circle and a line: concave, so ternary search.
+        for _ in range(200):
+            m1, m2 = lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0
+            if f(m1) < f(m2):
+                lo = m1
+            else:
+                hi = m2
+        return max(f(lo), f(-self.below), f(self.above))
 
     @property
     def above(self) -> float:
@@ -166,11 +241,11 @@ class Section:
 
     @property
     def u_left(self) -> float:
-        return min(self._r(), self.left)
+        return self._max_lateral(self.left)
 
     @property
     def u_right(self) -> float:
-        return min(self._r(), self.right)
+        return self._max_lateral(self.right)
 
     @property
     def half_width(self) -> float:
@@ -192,13 +267,14 @@ class Section:
             return (0.0, 0.0)
         r = self._r()
         c = math.sqrt(max(r * r - v * v, 0.0)) if r < INF else INF
-        return (min(c, self.left), min(c, self.right))
+        t = self.taper * v
+        return (max(0.0, min(c, self.left - t)), max(0.0, min(c, self.right - t)))
 
     @property
     def flat_sides(self) -> bool:
-        """Flat vertical faces on both sides."""
+        """Flat faces on both sides (vertical, or leaning in with a taper)."""
         r = self._r()
-        return self.left < r and self.right < r
+        return (self.left < r and self.right < r) or self.taper != 0.0
 
     @property
     def flat_top(self) -> bool:
@@ -209,7 +285,8 @@ class Section:
         return self.bottom < self._r()
 
     def mirrored(self) -> "Section":
-        return Section(self.kind, self.radius, self.right, self.left, self.top, self.bottom)
+        return Section(self.kind, self.radius, self.right, self.left, self.top, self.bottom,
+                       self.taper)
 
 
 @dataclass(frozen=True)
@@ -381,6 +458,12 @@ class LogParams:
     #: ``"through"`` (ends flush with the bearing walls' outer faces,
     #: visible outside) or ``"axis"`` (housed to the bearing wall axis).
     joist_ends: str = "through"
+    #: ``"housed"`` (square) or ``"dovetail"`` (Jonsson 2021's laxstjärt).
+    joist_joint: str = "housed"
+    #: Dovetail tail length from the joist end (0: the bearing log's half
+    #: width) and its narrowing per side at the neck (one inch, Jonsson).
+    joist_tail_length: float = 0.0
+    joist_tail_taper: float = 25.4
     ceiling_beams: bool = False
     #: Seam below this many courses from the top of the bearing wall
     #: (1: under the top log, the väggband).
@@ -395,6 +478,23 @@ class LogParams:
     #: The sill's outer face stands this far outside the foundation wall
     #: (Fokus på tre 44: "ca. 30 mm utenfor grunnmuren").
     foundation_setback: float = 30.0
+    #: Sill course: ``SILL_SAME``, ``SILL_ROUND`` or ``SILL_TRAPEZOID``.
+    sill_kind: str = SILL_SAME
+    #: Sill log diameter; 0 = ``DEFAULT_SILL_FACTOR`` (round) or
+    #: ``DEFAULT_TRAPEZOID_SILL_FACTOR`` (hewn) x ``diameter``.
+    sill_diameter: float = 0.0
+    #: Trapezoid sill: section height, bottom and top width (0 = defaults).
+    sill_height: float = 0.0
+    sill_bottom_width: float = 0.0
+    sill_top_width: float = 0.0
+    #: Walls that start half a course up (``half_log_start``) begin with a
+    #: half sill (*halvsyll*) on the common base plane: True (Sjömar p. 82:
+    #: "Idag grundlägger man oftast på jämnhöga grundmurar. Då timrar man in
+    #: halvsyllar i tvärväggarna", Fig. 42 F; Andersson 2016 Fig. 4.3/4.4).
+    #: False: every sill is a whole log and the half-start walls' sills sit
+    #: half a course lower, below the base plane, on a lower foundation
+    #: (Sjömar Fig. 42 E: "Syllvarv med undersidan i olika höjd").
+    half_sill: bool = True
     #: Settling allowance (percent of an opening's frame height) below
     #: which an opening's settling space is reported; 0 = no check.
     settling_allowance: float = 3.0
@@ -405,6 +505,26 @@ class LogParams:
             raise LayoutError(f"unknown profile kind {self.profile_kind!r}")
         return Profile(self.profile_kind, self.diameter, self.profile_width,
                        self.profile_height, self.wane)
+
+    @property
+    def sill(self) -> Optional[Section]:
+        """The sill section, or None when the sill is an ordinary log."""
+        if self.flush_corners:
+            return None  # dovetailed corners: see compute_layout's warning
+        f = DEFAULT_TRAPEZOID_SILL_FACTOR if self.sill_kind == SILL_TRAPEZOID else \
+            DEFAULT_SILL_FACTOR
+        d = self.sill_diameter or f * self.diameter
+        return sill_section(self.sill_kind, d, self.sill_height, self.sill_bottom_width,
+                            self.sill_top_width)
+
+    @property
+    def sill_rise(self) -> float:
+        """How much higher every course above the sill sits than it would on
+        an ordinary log: the sill's height minus the profile height."""
+        s = self.sill
+        if s is None:
+            return 0.0
+        return s.height - self.profile.section(self.course_height).height
 
     @property
     def resolved_projection_mode(self) -> str:
@@ -424,6 +544,10 @@ class LogParams:
         if mode == PROJECTION_FACTOR:
             return self.projection_factor * self.diameter
         w = self.plan_width
+        sill = self.sill
+        if sill is not None:
+            # A wider sill crosses the other wall's sill: its notch reaches further.
+            w = max(w, 2.0 * sill.half_width)
         return notch_half_extent(w, w, angle_deg) + ILBA_MIN_EXTENSION
 
     @property
@@ -482,6 +606,8 @@ class Log:
     section: Optional[Section] = None
     #: A gable course above the eaves height (cut to the roof planes).
     gable: bool = False
+    #: The sill (course 0 with the sill section).
+    sill: bool = False
 
     def __post_init__(self):
         if self.section is None:
@@ -622,6 +748,7 @@ def log_count_for_height(params: LogParams) -> int:
         raise LayoutError("wall_height is not set")
     if Hw < D - EPS:
         raise LayoutError(f"wall height {Hw} is less than one log height {D}")
+    D += params.sill_rise
     return int(math.floor((Hw - D) / H + 1e-9)) + 1
 
 
@@ -665,6 +792,13 @@ def compute_layout(points: Sequence[Point2], params: LogParams, closed: bool = T
             f"course height {H:g} exceeds {what} {sec0.height:g}: logs in a wall will not "
             f"touch ({H - sec0.height:g} mm chinking gap)"
         )
+
+    if params.sill_kind != SILL_SAME and params.flush_corners:
+        warnings.append("a thicker or hewn sill is not built with dovetailed corners (flush "
+                        "log ends); the sill is an ordinary log")
+    elif params.sill is not None and params.sill.u_left < sec0.half_width - EPS:
+        warnings.append(f"the sill ({2 * params.sill.u_left:.0f} mm wide) is narrower than "
+                        f"the wall logs ({2 * sec0.half_width:.0f} mm)")
 
     pts = clean_plan(points, closed)
     if closed and len(pts) < 3:
@@ -744,23 +878,8 @@ def compute_layout(points: Sequence[Point2], params: LogParams, closed: bool = T
         wall = Wall(i, a, b, bool(s), p0, p1)
         sx, sy = a[0] - u[0] * p0, a[1] - u[1] * p0
         ex, ey = b[0] + u[0] * p1, b[1] + u[1] * p1
-        for k in range(n_logs):
-            z = params.base + section.below + (k - s / 2.0) * H
-            cut = params.base if z - section.below < params.base - EPS else None
-            wall.logs.append(
-                Log(
-                    wall=i,
-                    course=k,
-                    start=(sx, sy, z),
-                    end=(ex, ey, z),
-                    z=z,
-                    diameter=D,
-                    bottom_cut_z=cut,
-                    start_corner=corner_at_start[i],
-                    end_corner=corner_at_end[i],
-                    section=section,
-                )
-            )
+        wall.logs += course_logs(params, i, s, n_logs, section, (sx, sy), (ex, ey),
+                                 corner_at_start[i], corner_at_end[i])
         walls.append(wall)
 
     if extra_walls:
@@ -854,14 +973,46 @@ def _add_interior_walls(walls, corners, warnings, extra_walls, params, n_logs, s
         s = 1 if half else 0
         sx, sy = a[0] - u[0] * proj[False], a[1] - u[1] * proj[False]
         ex, ey = b[0] + u[0] * proj[True], b[1] + u[1] * proj[True]
-        for k in range(n_logs):
-            z = params.base + section.below + (k - s / 2.0) * H
-            cut = params.base if z - section.below < params.base - EPS else None
-            wall.logs.append(Log(wall=idx, course=k, start=(sx, sy, z), end=(ex, ey, z), z=z,
-                                 diameter=D, bottom_cut_z=cut,
-                                 start_corner=corner_ids[False], end_corner=corner_ids[True],
-                                 section=section))
+        wall.logs += course_logs(params, idx, s, n_logs, section, (sx, sy), (ex, ey),
+                                 corner_ids[False], corner_ids[True])
         walls.append(wall)
+
+
+def course_z(params: LogParams, section: Section, s: int, k: int) -> float:
+    """Axis elevation of course ``k`` of a wall with half-start flag ``s``.
+
+    Without a special sill: ``base + below + (k - s/2) H``. With one, the
+    sill (course 0) keeps its bottom where an ordinary log's would be (the
+    base plane, or half a course lower for a whole sill under a half-start
+    wall) and every course above rises by ``sill_rise``, so crossing walls
+    stay half a course apart and course 1 meets the sill's top as it would
+    an ordinary log's.
+    """
+    H = params.course_height
+    sill = params.sill
+    if sill is not None and k == 0:
+        return params.base + sill.below - s / 2.0 * H
+    rise = params.sill_rise if sill is not None else 0.0
+    return params.base + section.below + (k - s / 2.0) * H + rise
+
+
+def course_logs(params: LogParams, wall: int, s: int, n_logs: int, section: Section,
+                a: Point2, b: Point2, c0: Optional[int], c1: Optional[int]) -> List[Log]:
+    """The logs of one wall, from axis start ``a`` to end ``b`` (projections
+    included)."""
+    sill = params.sill
+    out = []
+    for k in range(n_logs):
+        sec = sill if (sill is not None and k == 0) else section
+        z = course_z(params, section, s, k)
+        cut = None
+        if z - sec.below < params.base - EPS and params.half_sill:
+            cut = params.base
+        out.append(Log(wall=wall, course=k, start=(a[0], a[1], z), end=(b[0], b[1], z), z=z,
+                       diameter=2 * sec.radius if (k == 0 and sill is not None) else
+                       params.diameter, bottom_cut_z=cut, start_corner=c0, end_corner=c1,
+                       section=sec, sill=sill is not None and k == 0))
+    return out
 
 
 def rectangle(length: float, width: float, origin: Point2 = (0.0, 0.0)) -> List[Point2]:

@@ -240,10 +240,9 @@ def plan_roof(layout, params, warnings: List[str]) -> Optional[Roof]:
         if not wall.logs:
             continue
         top = wall.logs[-1]
-        s = 1 if wall.half_log_start else 0
         k = len(wall.logs)
         while k < 10000:
-            z = params.base + top.section.below + (k - s / 2.0) * H
+            z = top.z + (k - top.course) * H
             lg = Log(wall=g, course=k, start=(top.start[0], top.start[1], z),
                      end=(top.end[0], top.end[1], z), z=z, diameter=top.diameter,
                      start_corner=top.start_corner, end_corner=top.end_corner,
@@ -469,5 +468,9 @@ def _plan_deck(layout, params, roof: Roof, warnings: List[str]) -> None:
                 pts.append((x, y, p.z0 + p.slope * d + dz))
             if t < 0:  # keep a consistent winding: bottom edge first
                 pts = [pts[3], pts[2], pts[1], pts[0]]
+            run = (d_r + reach) / cos_p  # length along the slope
+            size = (run, width, params.board_thickness) if kind == "board" else \
+                (run, width, params.rafter_height)
             roof.deck.append(Member(kind, tuple(pts), (ex * width, ey * width, 0.0),
-                                    f"{kind} {i + 1} over wall {p.eaves_wall}"))
+                                    f"{kind} {i + 1} over wall {p.eaves_wall}", size,
+                                    "on the purlins"))

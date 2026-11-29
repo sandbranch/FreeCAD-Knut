@@ -546,7 +546,8 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
         raise ValueError(f"unknown notch type {notch_type!r}")
     params = layout.params
     D, H = params.diameter, params.course_height
-    sec = layout.logs[0].section if layout.logs else params.profile.section(H)
+    plain = [lg for lg in layout.logs if not lg.sill]
+    sec = plain[0].section if plain else params.profile.section(H)
     kind = sec.kind
     plan = NotchPlan()
     if notch_type not in VALID_NOTCHES.get(kind, ()):

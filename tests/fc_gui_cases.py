@@ -83,6 +83,12 @@ def cases():
         "dloginterior": dict(points=rectangle(6000, 4000), kw=dict(LogCount=5, Profile="D-log"),
                              interior=[((3000, 0), (3000, 4000))],
                              shots=[_dlog_interior_section]),
+        "sill": dict(points=rectangle(4000, 3000),
+                     kw=dict(LogCount=5, SillType="Hewn trapezoid (Sjömar Fig. 42)",
+                             BeamWalls=[0, 2], FloorJoists=True,
+                             JoistJoint="Dovetail (laxstjärt, Jonsson 2021)",
+                             Foundation="Foundation wall"),
+                     shots=["corner", _sill_section, _sill_dovetail]),
         "teesblind": dict(points=rectangle(6000, 4000),
                           kw=dict(LogCount=6, TeeJoint="Blind"),
                           interior=[((3000, 0), (3000, 4000)), ((3000, 2000), (6000, 2000))],
@@ -307,6 +313,32 @@ def _joist_end(doc, ws, look):
     keep = Part.makeBox(4000, 1200, 2500, App.Vector(x - 4000, -600, -400))
     for _ in _section_view(doc, ws, keep, "joint", None, None, None):
         look("joint", (x, 0, 250), (x + 3000, 0, 250), 1000)
+
+
+def _sill_section(doc, ws, look):
+    """Section across wall 0 (the long wall) between two joists: the hewn
+    trapezoid sill on the foundation wall, the courses above it."""
+    from freecad.knut import features
+    lay = features.layout_for(ws)
+    js = [m for m in lay.members if m.kind == "joist"]
+    x = (sum(q[0] for q in js[0].face) + sum(q[0] for q in js[1].face)) / 24
+    keep = Part.makeBox(60, 1200, 2500, App.Vector(x - 30, -600, -400))
+    for _ in _section_view(doc, ws, keep, "section", None, None, None):
+        look("section", (x, 0, 400), (x - 5000, 0, 400), 1500)
+
+
+def _sill_dovetail(doc, ws, look):
+    """From above with everything over the sill seam cut away: the joist's
+    dovetail ends let into the sill of wall 0."""
+    from freecad.knut import features
+    lay = features.layout_for(ws)
+    w0 = lay.walls[0]
+    seam = (w0.logs[0].z + w0.logs[1].z) / 2
+    keep = Part.makeBox(6000, 5000, seam + 400 + 40, App.Vector(-1000, -1000, -400))
+    js = [m for m in lay.members if m.kind == "joist"]
+    x = sum(q[0] for q in js[1].face) / len(js[1].face)
+    for _ in _section_view(doc, ws, keep, "dovetail", None, None, None):
+        look("dovetail", (x, 0, seam), (x + 600, -900, seam + 3000), 900)
 
 
 def _dlog_interior_section(doc, ws, look):

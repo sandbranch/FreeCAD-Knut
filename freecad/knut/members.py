@@ -15,9 +15,9 @@ Sources for the floor and ceiling (details in the README):
   joists timbered in between courses 1 and 2), p. 70: simple floors rest
   "mellan två timmervarv och ändarna är synliga utifrån" (ends visible
   outside), or in a rebate or ledge in a course.
-* Jonsson 2021 (Göteborgs universitet) p. 36: floor joists bound into the
-  lower sill logs with dovetails ("laxstjärt"); not modelled (the housing
-  here is square).
+* Jonsson 2021 (Göteborgs universitet) pp. 36 to 38, Figs. 30 to 34:
+  floor joists bound into the lower sills ("undersyllarna") with dovetails
+  ("laxstjärt"), one inch in on each side; ``joist_joint = "dovetail"``.
 * Riksantikvaren, *Know your house: Log buildings*: joist centre distance
   "previously bigger (0.8 - 1.0 m) than the current standard".
 * Sjömar 1988, *Byggnadsteknik och timmermanskonst*, p. 157: cross beams
@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import List, Sequence, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 from .layout import EPS, Log
 
@@ -47,6 +47,25 @@ class Member:
     face: Tuple[Point3, ...]
     extrude: Point3
     label: str = ""
+    #: Timber size for the log list: (length, width, thickness/depth), or
+    #: None (foundation blocks).
+    dims: Optional[Tuple[float, float, float]] = None
+    #: How the ends are joined, for the log list ("housed", "dovetail", ...).
+    joint: str = ""
+
+    @property
+    def volume(self) -> float:
+        """Exact prism volume: the face's (vector) area dotted with the sweep."""
+        f = self.face
+        ax = ay = az = 0.0
+        for i in range(len(f)):
+            x0, y0, z0 = f[i]
+            x1, y1, z1 = f[(i + 1) % len(f)]
+            ax += y0 * z1 - z0 * y1
+            ay += z0 * x1 - x0 * z1
+            az += x0 * y1 - y0 * x1
+        ex, ey, ez = self.extrude
+        return abs(ax * ex + ay * ey + az * ez) / 2.0
 
     @property
     def points(self) -> List[Point3]:
@@ -172,7 +191,7 @@ def member_hits_log(m: Member, log: Log) -> bool:
 
 
 def box_member(kind: str, start: Point2, direction: Point2, length: float, width: float,
-               z0: float, z1: float, label: str = "") -> Member:
+               z0: float, z1: float, label: str = "", joint: str = "") -> Member:
     """A rectangular beam ``width`` wide (plan) from ``z0`` to ``z1``, from
     ``start`` along ``direction`` over ``length``."""
     ux, uy = direction
@@ -181,7 +200,8 @@ def box_member(kind: str, start: Point2, direction: Point2, length: float, width
     sx, sy = start
     face = ((sx - nx * w, sy - ny * w, z0), (sx + nx * w, sy + ny * w, z0),
             (sx + nx * w, sy + ny * w, z1), (sx - nx * w, sy - ny * w, z1))
-    return Member(kind, face, (ux * length, uy * length, 0.0), label)
+    return Member(kind, face, (ux * length, uy * length, 0.0), label,
+                  (length, width, z1 - z0), joint)
 
 
 def plan_box(kind: str, poly: Sequence[Point2], z0: float, z1: float, label: str = "") -> Member:
@@ -194,8 +214,38 @@ def _unit(a: Point2, b: Point2) -> Point2:
     return ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
 
 
+#: Jonsson 2021 (Göteborgs universitet, Figs. 30 to 34): floor joists bound
+#: into the lower sills with a dovetail (*laxstjärt*), marked "En tum in ...
+#: på var sin sida" (one inch in on each side) and drawn "ut till noll" (out
+#: to nothing at the end); its length is the width of the measuring stick.
+JOIST_TAIL_TAPER = 25.4
+
+
+def dovetail_joist(kind: str, start: Point2, direction: Point2, length: float, width: float,
+                   z0: float, z1: float, tail: float, taper: float,
+                   label: str = "") -> Member:
+    """A joist whose ends are dovetails in plan (Jonsson's laxstjärt): over
+    ``tail`` from each end the joist narrows by ``taper`` per side at the
+    neck and widens back to ``width`` at the end, so the end cannot pull
+    out of its housing. Let in from above: a vertical prism of the
+    (non-convex) outline."""
+    ux, uy = direction
+    nx, ny = -uy, ux
+    w = width / 2.0
+    n = w - taper
+    L, t = length, tail
+    tu = [(0, -w), (t, -n), (t, -w), (L - t, -w), (L - t, -n), (L, -w),
+          (L, w), (L - t, n), (L - t, w), (t, w), (t, n), (0, w)]
+    sx, sy = start
+    face = tuple((sx + ux * a + nx * b, sy + uy * a + ny * b, z0) for a, b in tu)
+    return Member(kind, face, (0.0, 0.0, z1 - z0), label, (length, width, z1 - z0),
+                  "dovetail")
+
+
 def _beam_course(layout, kind: str, course_of, width: float, height: float,
-                 spacing: float, ends: str, warnings: List[str]) -> List[Member]:
+                 spacing: float, ends: str, warnings: List[str],
+                 joint: str = "housed", tail: float = 0.0,
+                 taper: float = JOIST_TAIL_TAPER) -> List[Member]:
     """Beams across the house between the two ``beam_walls``, centred on a
     course seam of the first bearing wall chosen by ``course_of(wall)``."""
     p = layout.params
@@ -252,13 +302,26 @@ def _beam_course(layout, kind: str, course_of, width: float, height: float,
         e0, e1 = 0.0, gap
     else:
         e0, e1 = -ha, gap + hb
+    dove = joint == "dovetail"
+    # Tail length: chosen as the bearing log's half width (Jonsson: the width
+    # of his measuring stick, undimensioned).
+    t_len = tail if tail > 0 else min(ha, hb)
+    if dove and (taper <= 0 or taper >= width / 2.0 or 2 * t_len >= e1 - e0):
+        warnings.append(f"{kind} dovetail (tail {t_len:g}, taper {taper:g}) does not fit a "
+                        f"{width:g} mm wide, {e1 - e0:.0f} mm long {kind}; housed square")
+        dove = False
     out = []
     for i in range(n):
         t = a0 + (i + 0.5) * clear / n
         bx, by = wa.start[0] + ua[0] * t, wa.start[1] + ua[1] * t
         start = (bx + nx * e0, by + ny * e0)
-        out.append(box_member(kind, start, (nx, ny), e1 - e0, width, z0, z1,
-                              f"{kind} {i + 1}"))
+        if dove:
+            out.append(dovetail_joist(kind, start, (nx, ny), e1 - e0, width, z0, z1,
+                                      t_len, taper, f"{kind} {i + 1}"))
+        else:
+            out.append(box_member(kind, start, (nx, ny), e1 - e0, width, z0, z1,
+                                  f"{kind} {i + 1}",
+                                  "through" if ends == "through" else "housed to the axis"))
     return out
 
 
@@ -279,7 +342,8 @@ def plan_members(layout, warnings: List[str]) -> List[Member]:
                 return None
             return k
         out += _beam_course(layout, "joist", floor_course, p.joist_width, p.joist_height,
-                            p.joist_spacing, p.joist_ends, warnings)
+                            p.joist_spacing, p.joist_ends, warnings, p.joist_joint,
+                            p.joist_tail_length, p.joist_tail_taper)
     if p.ceiling_beams:
         def ceiling_course(w):
             plain = [lg for lg in w.logs if not lg.gable]
@@ -318,8 +382,9 @@ def _foundation(layout, warnings: List[str]) -> List[Member]:
                 continue
             s = max(w.logs[0].half_width for w in ws) + 2 * p.foundation_setback
             x, y = c.point
+            t = min(top, min(w.logs[0].bottom for w in ws))
             out.append(plan_box("foundation", [(x - s, y - s), (x + s, y - s), (x + s, y + s),
-                                               (x - s, y + s)], bot, top,
+                                               (x - s, y + s)], bot, t,
                                 f"stone under corner {c.index}"))
         return out
     # Continuous wall under the outer walls: the plan polyline offset to the
@@ -369,7 +434,9 @@ def _foundation(layout, warnings: List[str]) -> List[Member]:
 
     for i, w in enumerate(outer):
         poly = [vertex(i, -1, False), vertex(i, -1, True), vertex(i, 1, True), vertex(i, 1, False)]
-        out.append(plan_box("foundation", poly, bot, top, f"foundation under wall {w.index}"))
+        # A whole sill under a half-start wall (half_sill False) sits lower.
+        t = min(top, w.logs[0].bottom)
+        out.append(plan_box("foundation", poly, bot, t, f"foundation under wall {w.index}"))
     # Interior walls: between the hosts' inner faces.
     for w in layout.walls:
         if not w.interior or not w.logs:
@@ -392,7 +459,8 @@ def _foundation(layout, warnings: List[str]) -> List[Member]:
         L, R = sec.u_left, sec.u_right
         poly = [(a[0] - nx * R, a[1] - ny * R), (b[0] - nx * R, b[1] - ny * R),
                 (b[0] + nx * L, b[1] + ny * L), (a[0] + nx * L, a[1] + ny * L)]
-        out.append(plan_box("foundation", poly, bot, top, f"foundation under wall {w.index}"))
+        out.append(plan_box("foundation", poly, bot, min(top, w.logs[0].bottom),
+                            f"foundation under wall {w.index}"))
     return out
 
 
