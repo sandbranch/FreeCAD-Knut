@@ -895,6 +895,13 @@ the current code rebuilds every fixture's objects to the same solids.
   their apex at half the course height. Byggforsk 523.291 §432: medfar at
   least 45 % on average, never under 35 % of the wall thickness. No
   source states the kinning flank angle; it follows from those points.
+  Reconstruction (2026-11-29, not built yet; details in CLAUDE.md): each
+  kinning facet is the plane through the face edge at W/2 + 5 cm (T12,
+  T13), the face at mid height on the crossing centre line (T13) and the
+  kam edge 3.5 cm from the centre line on top (T10, T12); Figur 17 / T22
+  show the same section on the upper log; the barke is a slot across the
+  lower log (T30, T34, GDS) and the upper log's tenon and kverk follow
+  from the lower log's shape.
 
 ## License
 
