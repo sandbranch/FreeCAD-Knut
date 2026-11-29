@@ -398,7 +398,24 @@ class BoxCut:
     what: str = "opening"
 
 
-Removal = object  # Neck, TopHak, PlaneHak or BoxCut
+@dataclass(frozen=True)
+class RoofCut:
+    """Own removal of a gable log: everything above the roof plane
+    ``z = z0 + slope * ((p - point) . normal)`` over ``[s0, s1]`` of its axis."""
+
+    point: Tuple[float, float]
+    normal: Tuple[float, float]
+    z0: float
+    slope: float
+    s0: float
+    s1: float
+
+    def z_at(self, x: float, y: float) -> float:
+        return self.z0 + self.slope * ((x - self.point[0]) * self.normal[0]
+                                       + (y - self.point[1]) * self.normal[1])
+
+
+Removal = object  # Neck, TopHak, PlaneHak, BoxCut or RoofCut
 
 #: ILBA 2000, 5.F: openings at least 25.4 cm (10 in) plus half the log
 #: diameter from the centreline of an intersecting wall.
@@ -643,7 +660,10 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
             # the crossing log's footprint.
             for w_self, w_cross in ((wa, wb), (wb, wa)):
                 other = w_cross.logs[0]
+                cross_top = max(q.top for q in w_cross.logs)
                 for lg in w_self.logs:
+                    if lg.gable and lg.bottom >= cross_top - EPS:
+                        continue  # gable course above the crossing wall
                     s0, s1 = span(lg, other, 0.0)
                     remove(key(lg), Neck(c.index, s0, s1, hexagon))
         dove = notch_type in DOVETAILS
@@ -763,9 +783,50 @@ def plan_notches(layout: Layout, notch_type: str = NOTCH_SADDLE,
                 f"below ILBA's minimum of {ILBA_MIN_EXTENSION:.0f} mm "
                 "(increase the projection)"
             )
+    if layout.roof is not None:
+        _plan_roof_cuts(layout, plan)
     for op in openings:
         _plan_opening(layout, plan, op)
     return plan
+
+
+def _plan_roof_cuts(layout: Layout, plan: NotchPlan) -> None:
+    """Gable logs cut to the roof planes and notched around the purlins.
+
+    Purlins are tools only (never cut): every gable log that overlaps one
+    loses the purlin's shape, which keeps the purlin whole and both in
+    contact and interference free by the same rule as every other cut.
+    """
+    from .roof import roof_low_along
+
+    roof = layout.roof
+    for g, gp in roof.gable_planes.items():
+        for lg in layout.walls[g].logs:
+            for p in gp:
+                if lg.top > roof_low_along(lg, p) + EPS:
+                    plan.removals.setdefault(key(lg), []).append(
+                        RoofCut(p.point, p.normal, p.z0, p.slope, -1.0, lg.length + 1.0))
+    for pu in roof.purlins:
+        px0, py0 = pu.start[0], pu.start[1]
+        ux, uy = pu.end[0] - px0, pu.end[1] - py0
+        L = math.hypot(ux, uy)
+        ux, uy = ux / L, uy / L
+        for g in roof.gable_walls:
+            wall = layout.walls[g]
+            wx, wy = wall.direction
+            den = ux * wy - uy * wx
+            if abs(den) < 1e-9:
+                continue
+            ax, ay = wall.start[0] - px0, wall.start[1] - py0
+            t = (ax * wy - ay * wx) / den  # along the purlin to the gable axis
+            ang = math.degrees(math.asin(min(1.0, abs(den))))
+            for lg in wall.logs:
+                if lg.top > pu.bottom + EPS and pu.top > lg.bottom + EPS:
+                    reach = notch_half_extent(pu.diameter, 2 * lg.half_width, ang) + \
+                        _SADDLE_MARGIN * pu.diameter
+                    plan.cuts.setdefault(key(lg), []).append(
+                        Cut("purlin", key(lg), key(pu), max(0.0, t - reach),
+                            min(L, t + reach)))
 
 
 def _plan_opening(layout: Layout, plan: NotchPlan, op: Opening) -> None:

@@ -51,6 +51,9 @@ def cases():
                      kw=dict(LogCount=6),
                      interior=[((3000, 0), (3000, 4000)), ((3000, 2000), (6000, 2000))],
                      shots=["iso", _tee_closeup], iso_height=6500),
+        "gable": dict(points=rectangle(6000, 4000),
+                      kw=dict(LogCount=8, GableWalls=[1, 3]),
+                      shots=["iso", _gable_end, _gable_inside], iso_height=7000),
         "teesblind": dict(points=rectangle(6000, 4000),
                           kw=dict(LogCount=6, TeeJoint="Blind"),
                           interior=[((3000, 0), (3000, 4000)), ((3000, 2000), (6000, 2000))],
@@ -86,6 +89,21 @@ def _log_above(doc, ws, look):
     for o in doc.Objects:
         if o.ViewObject and features.is_type(o, features.LogWall):
             o.ViewObject.Visibility = True
+
+
+def _gable_end(doc, ws, look):
+    """Gable wall 1 (x = 6000) from outside, square on: logs cut to the roof
+    slope, purlins through the gable."""
+    look("end", (6000, 2000, 2000), (6000 + 8000, 2000, 2000), 4200)
+
+
+def _gable_inside(doc, ws, look):
+    """Gable wall 1 from inside the house, eaves wall 0 hidden."""
+    from freecad.knut import features
+    walls = features.walls_of(ws)
+    walls[0].ViewObject.Visibility = False
+    look("inside", (6000, 2000, 2200), (6000 - 5000, 2000 - 6000, 4500), 3800)
+    walls[0].ViewObject.Visibility = True
 
 
 def _door_closeup(doc, ws, look):

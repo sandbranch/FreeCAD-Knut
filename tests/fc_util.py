@@ -98,3 +98,64 @@ def inside(s, p):
     import FreeCAD as App
 
     return s.isInside(App.Vector(*p), 1e-6, True)
+
+
+def log_pieces(ws):
+    """({log key: [solids]}, plan, layout) for every log of a wall set,
+    purlins included, rebuilt with the same (cached) code the objects use."""
+    from freecad.knut import features, geometry, notches
+
+    lay = features.layout_for(ws)
+    plan = features.notch_plan_for(ws, lay)
+    by = {notches.key(lg): lg for lg in lay.all_logs}
+    pieces = {k: geometry.notched_log_solid(lg, plan, by).Solids for k, lg in by.items()}
+    return pieces, plan, lay
+
+
+def house_check(log, name, ws, check_contact=True):
+    """Validity, pairwise interference and contact over every log piece and
+    purlin, keyed by log (works when logs split into pieces or vanish)."""
+    import time
+    import Part
+    from freecad.knut import features
+
+    objs = features.walls_of(ws)
+    r = features.roof_of(ws)
+    if r is not None:
+        objs.append(r)
+    pieces, plan, lay = log_pieces(ws)
+    n_obj = sum(len(o.Shape.Solids) for o in objs)
+    n_key = sum(len(v) for v in pieces.values())
+    log.check(n_obj == n_key, f"{name}: objects hold {n_obj} solids, the plan {n_key}")
+    ok = all(o.Shape.isValid() for o in objs)
+    ok &= all(s.isValid() and s.Volume > 0 and len(s.Shells) == 1
+              for v in pieces.values() for s in v)
+    log.check(ok, f"{name}: every log piece and purlin a valid single-shell solid")
+    flat = [(k, s) for k, v in pieces.items() for s in v]
+    t0 = time.time()
+    total, worst, tested = 0.0, (0.0, None), 0
+    for i in range(len(flat)):
+        for j in range(i + 1, len(flat)):
+            a, b = flat[i][1], flat[j][1]
+            if not a.BoundBox.intersect(b.BoundBox):
+                continue
+            tested += 1
+            v = a.common(b).Volume
+            total += v
+            if v > worst[0]:
+                worst = (v, (flat[i][0], flat[j][0]))
+    log(f"{name}: interference {total:.4f} mm3, worst {worst}, {tested} pairs tested "
+        f"({time.time() - t0:.1f}s)")
+    log.check(total < TOL_VOLUME, f"{name}: zero interference")
+    if check_contact:
+        gaps = []
+        for c in plan.all_cuts:
+            up, lo = pieces.get(c.upper), pieces.get(c.lower)
+            if up and lo:
+                gaps.append((Part.makeCompound(up).distToShape(Part.makeCompound(lo))[0], c))
+        g = max(gaps, key=lambda t: t[0]) if gaps else (0.0, None)
+        log(f"{name}: contact over {len(gaps)} cut pairs, max gap {g[0]:.2e} mm "
+            f"({g[1].kind if g[1] else ''} {g[1].upper if g[1] else ''})")
+        log.check(g[0] < 1e-6, f"{name}: every cut pair in contact")
+    log(f"{name}: warnings {list(ws.Warnings)}")
+    return pieces, plan, lay

@@ -6,7 +6,7 @@ import FreeCAD as App
 import Part
 
 from .layout import Log, Wall
-from .notches import BoxCut, Cut, LogKey, Neck, PlaneHak, TopHak, key
+from .notches import BoxCut, Cut, LogKey, Neck, PlaneHak, RoofCut, TopHak, key
 
 
 def _clip(solid, z, keep_above):
@@ -233,6 +233,31 @@ def planehak_solid(log: Log, hak: PlaneHak, as_tool=False):
     return solid
 
 
+def roofcut_solid(log: Log, r: RoofCut):
+    """Everything above a roof plane over the log's span: a polyhedron with
+    a sloped (planar) bottom and vertical sides, built from faces."""
+    start, d, n = _frame(log)
+    w = 2.0 * log.section.bound + 10.0
+    plan = [start + d * r.s0 - n * w, start + d * r.s1 - n * w,
+            start + d * r.s1 + n * w, start + d * r.s0 + n * w]
+    zb = [r.z_at(p.x, p.y) for p in plan]
+    top = max(log.z + w, max(zb) + 10.0)
+    bot = [App.Vector(p.x, p.y, z) for p, z in zip(plan, zb)]
+    upp = [App.Vector(p.x, p.y, top) for p in plan]
+
+    def face(vs):
+        return Part.Face(Part.makePolygon(vs + [vs[0]]))
+
+    faces = [face(bot), face(list(reversed(upp)))]
+    for i in range(4):
+        j = (i + 1) % 4
+        faces.append(face([bot[i], upp[i], upp[j], bot[j]]))
+    solid = Part.Solid(Part.Shell(faces))
+    if solid.Volume < 0:
+        solid.reverse()
+    return solid
+
+
 def boxcut_solid(log: Log, r: BoxCut):
     big = 2.0 * log.section.bound + 10.0
     u0, u1 = max(r.u0, -big), min(r.u1, big)
@@ -248,6 +273,8 @@ def removal_solid(log: Log, r, logs_by_key, as_tool=False):
         return neck_solid(log, r)
     if isinstance(r, PlaneHak):
         return planehak_solid(log, r, as_tool)
+    if isinstance(r, RoofCut):
+        return roofcut_solid(log, r)
     return tophak_solid(log, r, logs_by_key, as_tool)
 
 
@@ -284,6 +311,10 @@ def cut_tool(lower: Log, cut: Cut, removals=(), logs_by_key=None):
     return tool
 
 
+#: Pieces of a cut log smaller than this (mm^3, 0.05 litre) are dropped.
+SLIVER_VOLUME = 5.0e4
+
+
 def _cut_solid(log: Log, plan, logs_by_key):
     solid = log_solid(log)
     own = plan.removals_for(log)
@@ -297,9 +328,13 @@ def _cut_solid(log: Log, plan, logs_by_key):
     solids = result.Solids
     if len(solids) == 1:
         return solids[0]
-    if any(isinstance(r, BoxCut) for r in own):
-        # An opening may split a log into pieces or remove it entirely.
-        return Part.makeCompound(solids)
+    if any(isinstance(r, (BoxCut, RoofCut)) for r in own) or \
+            any(c.kind == "purlin" for c in cuts):
+        # An opening may split a log into pieces or remove it entirely; a
+        # purlin may split a short gable log near the ridge. Pieces below
+        # SLIVER_VOLUME (wedges where a purlin meets the roof plane) go.
+        keep = [s for s in solids if s.Volume >= SLIVER_VOLUME]
+        return Part.makeCompound(keep)
     raise RuntimeError(f"notching log {key(log)} produced {len(solids)} solids")
 
 
@@ -324,6 +359,9 @@ def _removal_sig(r, z, logs_by_key):
     if isinstance(r, BoxCut):
         return ("box", _r(r.s0), _r(r.s1), _r(r.v0 + 0.0), _r(r.v1),
                 _r(max(r.u0, -1e9)), _r(min(r.u1, 1e9)), r.what)
+    if isinstance(r, RoofCut):
+        return ("roof", _r(r.point[0]), _r(r.point[1]), _r(r.normal[0]), _r(r.normal[1]),
+                _r(r.z0 - z), _r(r.slope), _r(r.s0), _r(r.s1))
     if isinstance(r, PlaneHak):
         return ("plane", _r(r.point[0]), _r(r.point[1]), _r(r.e_lo[0]), _r(r.e_lo[1]),
                 _r(r.e_up[0]), _r(r.e_up[1]), _r(r.z0 - z), _r(r.ta), _r(r.tb),
@@ -406,3 +444,31 @@ def wall_shape(wall: Wall, plan=None, logs_by_key=None, use_cache=True):
     for log in wall.logs:
         out += baked(notched_log_solid(log, plan, logs_by_key, use_cache)).Solids
     return Part.makeCompound(out)
+
+
+def roof_plane_faces(layout):
+    """The roof planes as faces: from the eaves overhang to the ridge, over
+    the roof's extent along the ridge (gable faces plus gable overhang)."""
+    r = layout.roof
+    if r is None or r.ridge_dir is None or r.span is None:
+        return []
+    ex, ey = r.ridge_dir
+    s0, s1 = r.ridge_range
+    out = []
+    for p in r.planes:
+        w = layout.walls[p.eaves_wall]
+        reach = (w.logs[0].half_width if w.logs else 0.0) + r.eaves_overhang
+        # d from this plane's eaves axis: -reach (eaves edge) to the ridge
+        other = [q for q in r.planes if q is not p][0]
+        d_r = (other.z0 - p.z0 + p.slope * r.span) / (2 * p.slope)
+        # ridge_range is measured from the first plane's point; this plane's
+        # point sits base_s along the ridge from it.
+        base_s = (p.point[0] - r.planes[0].point[0]) * ex + \
+            (p.point[1] - r.planes[0].point[1]) * ey
+        pts = []
+        for s, d in ((s0, -reach), (s1, -reach), (s1, d_r), (s0, d_r)):
+            x = p.point[0] + (s - base_s) * ex + d * p.normal[0]
+            y = p.point[1] + (s - base_s) * ey + d * p.normal[1]
+            pts.append(App.Vector(x, y, p.z0 + p.slope * d))
+        out.append(Part.Face(Part.makePolygon(pts + [pts[0]])))
+    return out

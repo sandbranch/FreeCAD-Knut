@@ -42,6 +42,7 @@ if [ "$GUI" != "--gui-only" ]; then
     run tests/fc_joint_test.py KNUT_JOINT_OK
     run tests/fc_profile_test.py KNUT_PROFILE_OK
     run tests/fc_feature_test.py KNUT_FEATURE_OK
+    run tests/fc_roof_test.py KNUT_ROOF_OK
 fi
 if [ "$GUI" = "--gui" ] || [ "$GUI" = "--gui-only" ]; then
     run_gui tests/fc_gui_screenshot.py KNUT_GUI_OK

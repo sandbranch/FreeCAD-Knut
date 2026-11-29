@@ -12,7 +12,7 @@ import os
 import FreeCAD as App
 import Part
 
-from . import geometry, notches
+from . import geometry, notches, roof
 from .layout import (
     DEFAULT_COURSE_HEIGHT,
     DEFAULT_DIAMETER,
@@ -187,11 +187,31 @@ class LogWallSet:
              "0 = scribed tight", 0.0)
         _add(obj, P + "Bool", "LongGroove", "Corners",
              "Lateral groove along each log's underside, scribed to the log below", True)
+        _add(obj, P + "IntegerList", "GableWalls", "Roof",
+             "Outer walls that carry a log gable (e.g. 1 and 3 for the short walls of the "
+             "default rectangle); empty = no gables. Their neighbours are the eaves walls")
+        _add(obj, P + "Angle", "RoofPitch", "Roof",
+             "Roof pitch: gable logs are cut along roof planes rising at this angle from "
+             "the top of the eaves walls", roof.DEFAULT_ROOF_PITCH)
+        _add(obj, P + "Length", "GableOverhang", "Roof",
+             "Purlins (and the roof) project this far past the gable's outer face",
+             roof.DEFAULT_GABLE_OVERHANG)
+        _add(obj, P + "Length", "EavesOverhang", "Roof",
+             "Roof surface reaches this far past the eaves wall's outer face",
+             roof.DEFAULT_EAVES_OVERHANG)
+        _add(obj, P + "Integer", "PurlinCount", "Roof",
+             "Side purlins (åsar) on each roof side between the eaves and the ridge",
+             roof.DEFAULT_PURLIN_COUNT)
+        _add(obj, P + "Length", "PurlinDiameter", "Roof", "Purlin diameter",
+             roof.DEFAULT_PURLIN_DIAMETER)
+        _add(obj, P + "Bool", "RidgePurlin", "Roof", "Ridge purlin (mönsås) at the apex", True)
         _add(obj, P + "LinkList", "Openings", "Openings",
              "Door/window openings (Knut opening objects); they cut the walls")
         _add(obj, P + "Integer", "ActualLogCount", "Result", "Logs per wall", readonly=True)
         _add(obj, P + "Length", "ActualHeight", "Result",
              "Tallest wall top above the sill plane", readonly=True)
+        _add(obj, P + "Length", "RidgeHeight", "Result",
+             "Ridge (roof planes' apex) above the sill plane; 0 without gables", readonly=True)
         _add(obj, P + "StringList", "Warnings", "Result", "Layout warnings", readonly=True)
 
     def onDocumentRestored(self, obj):
@@ -212,6 +232,9 @@ class LogWallSet:
         plan = notch_plan_for(obj, lay)
         obj.ActualLogCount = lay.log_count
         obj.ActualHeight = lay.height
+        r = lay.roof
+        obj.RidgeHeight = (r.ridge_z - obj.BaseElevation.Value
+                           if r is not None and r.ridge_z is not None else 0.0)
         warnings = list(lay.warnings) + list(plan.warnings)
         obj.Warnings = warnings
         for w in warnings:
@@ -265,6 +288,13 @@ def params_for(obj):
         tee_joint=TEE_LABELS.get(getattr(obj, "TeeJoint", "Through"), TEE_THROUGH),
         flush_corners=notches.flush_corners(
             notch_code(obj), PROFILE_LABELS.get(obj.Profile, PROFILE_ROUND)),
+        gable_walls=tuple(getattr(obj, "GableWalls", []) or ()),
+        roof_pitch=obj.RoofPitch.Value,
+        gable_overhang=obj.GableOverhang.Value,
+        eaves_overhang=obj.EavesOverhang.Value,
+        purlin_count=int(obj.PurlinCount),
+        purlin_diameter=obj.PurlinDiameter.Value,
+        ridge_purlin=bool(obj.RidgePurlin),
     )
 
 
@@ -363,8 +393,69 @@ class LogWall:
         obj.AxisLength = wall.axis_length
         obj.LogLength = wall.logs[0].length if wall.logs else 0.0
         plan = notch_plan_for(obj.WallSet, lay)
-        by_key = {notches.key(lg): lg for lg in lay.logs}
+        by_key = {notches.key(lg): lg for lg in lay.all_logs}
         obj.Shape = geometry.wall_shape(wall, plan, by_key)
+
+
+# --------------------------------------------------------------------------
+# Roof (purlins)
+# --------------------------------------------------------------------------
+
+
+class LogRoof:
+    """The purlins of a wall set's gable roof, optionally with the roof
+    planes as thin reference faces. Created by ``sync_walls`` when the set
+    has gable walls."""
+
+    TYPE = "Knut::LogRoof"
+
+    def __init__(self, obj, wall_set):
+        obj.Proxy = self
+        self.setup(obj)
+        obj.WallSet = wall_set
+
+    def setup(self, obj):
+        P = "App::Property"
+        _add(obj, P + "Link", "WallSet", "Roof", "The wall set whose roof this is")
+        _add(obj, P + "Bool", "ShowRoofPlanes", "Roof",
+             "Add the two roof planes (with the eaves and gable overhangs) as faces", False)
+        _add(obj, P + "Integer", "NumberOfPurlins", "Result", "Purlins", readonly=True)
+        _add(obj, P + "Length", "PurlinLength", "Result", "Purlin length", readonly=True)
+
+    def onDocumentRestored(self, obj):
+        obj.Proxy = self
+        self.setup(obj)
+
+    def dumps(self):
+        return None
+
+    def loads(self, state):
+        return None
+
+    __getstate__ = dumps
+    __setstate__ = loads
+
+    def execute(self, obj):
+        if not obj.WallSet:
+            obj.Shape = Part.Shape()
+            return
+        lay = layout_for(obj.WallSet)
+        r = lay.roof
+        if r is None:
+            obj.NumberOfPurlins = 0
+            obj.PurlinLength = 0.0
+            obj.Shape = Part.Shape()
+            return
+        plan = notch_plan_for(obj.WallSet, lay)
+        by_key = {notches.key(lg): lg for lg in lay.all_logs}
+        shapes = []
+        for pu in r.purlins:
+            shapes += geometry.notched_log_solid(pu, plan, by_key).Solids
+        obj.NumberOfPurlins = len(r.purlins)
+        obj.PurlinLength = r.purlins[0].length if r.purlins else 0.0
+        if obj.ShowRoofPlanes:
+            shapes += geometry.roof_plane_faces(lay)
+        obj.Shape = Part.makeCompound(shapes) if shapes else Part.Shape()
 
 
 # --------------------------------------------------------------------------
@@ -464,7 +555,9 @@ class ViewProviderLogWallSet:
         self.Object = vobj.Object
 
     def claimChildren(self):
-        return walls_of(self.Object) + list(getattr(self.Object, "Openings", []) or [])
+        r = roof_of(self.Object)
+        return walls_of(self.Object) + ([r] if r else []) + \
+            list(getattr(self.Object, "Openings", []) or [])
 
     def getIcon(self):
         return ICON_PATH
@@ -530,10 +623,27 @@ def walls_of(wall_set):
     return sorted(walls, key=lambda o: o.WallIndex)
 
 
+def roof_of(wall_set):
+    rs = [o for o in wall_set.InList if is_type(o, LogRoof) and o.WallSet == wall_set]
+    return rs[0] if rs else None
+
+
 def sync_walls(wall_set):
-    """Make sure there is exactly one LogWall per plan segment."""
+    """Make sure there is exactly one LogWall per plan segment, and a LogRoof
+    when the set has gable walls."""
     doc = wall_set.Document
-    n = len(layout_for(wall_set).walls)
+    lay = layout_for(wall_set)
+    n = len(lay.walls)
+    r = roof_of(wall_set)
+    if lay.roof is not None and r is None:
+        r = doc.addObject("Part::FeaturePython", "LogRoof")
+        LogRoof(r, wall_set)
+        r.Label = f"{wall_set.Label}_Roof"
+        if App.GuiUp:
+            ViewProviderLogWall(r.ViewObject)
+            r.ViewObject.ShapeColor = WOOD
+    elif lay.roof is None and r is not None:
+        doc.removeObject(r.Name)
     walls = walls_of(wall_set)
     for w in walls[n:]:
         doc.removeObject(w.Name)

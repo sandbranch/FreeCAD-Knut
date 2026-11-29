@@ -314,6 +314,18 @@ class LogParams:
     #: other wall, projecting outside like a corner) or ``TEE_BLIND`` (the
     #: logs stop at the other wall's axis, a blind notch).
     tee_joint: str = "through"
+    #: Gable roof: indices of the outer walls that carry a log gable (empty:
+    #: no roof). Their neighbours at both ends are the eaves walls.
+    gable_walls: Sequence[int] = ()
+    roof_pitch: float = 27.0
+    #: Purlins project this far past the gable's outer face.
+    gable_overhang: float = 500.0
+    #: Roof surface reaches this far past the eaves wall's outer face.
+    eaves_overhang: float = 500.0
+    #: Side purlins on each roof side, between the eaves and the ridge.
+    purlin_count: int = 1
+    purlin_diameter: float = 250.0
+    ridge_purlin: bool = True
 
     @property
     def profile(self) -> Profile:
@@ -396,6 +408,8 @@ class Log:
     end_corner: Optional[int] = None
     #: Cross-section in the log's own frame; None means round of ``diameter``.
     section: Optional[Section] = None
+    #: A gable course above the eaves height (cut to the roof planes).
+    gable: bool = False
 
     def __post_init__(self):
         if self.section is None:
@@ -464,14 +478,26 @@ class Layout:
     corners: List[Corner]
     log_count: int
     warnings: List[str] = field(default_factory=list)
+    #: Gable roof (``roof.Roof``) when ``params.gable_walls`` is set.
+    roof: Optional[object] = None
 
     @property
     def logs(self) -> List[Log]:
         return [log for w in self.walls for log in w.logs]
 
     @property
+    def purlins(self) -> List[Log]:
+        return list(self.roof.purlins) if self.roof is not None else []
+
+    @property
+    def all_logs(self) -> List[Log]:
+        """Wall logs and purlins."""
+        return self.logs + self.purlins
+
+    @property
     def top(self) -> float:
-        return max(w.top for w in self.walls)
+        """Top of the walls below any gable (the eaves height)."""
+        return max(lg.top for lg in self.logs if not lg.gable)
 
     @property
     def height(self) -> float:
@@ -666,7 +692,12 @@ def compute_layout(points: Sequence[Point2], params: LogParams, closed: bool = T
     if extra_walls:
         _add_interior_walls(walls, corners, warnings, extra_walls, params, n_logs, section)
 
-    return Layout(params, closed, walls, corners, n_logs, warnings)
+    lay = Layout(params, closed, walls, corners, n_logs, warnings)
+    if params.gable_walls:
+        from .roof import plan_roof
+
+        lay.roof = plan_roof(lay, params, warnings)
+    return lay
 
 
 def _point_on_axis(w: Wall, p: Point2) -> Optional[float]:
