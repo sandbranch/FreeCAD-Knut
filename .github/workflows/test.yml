@@ -1,9 +1,21 @@
 name: Test
 
+# Every push and pull request: pytest plus a fast FreeCAD smoke subset
+# (headless basics, one notch type, a basic roof; a few minutes). The full
+# FreeCAD suites and the screenshots run nightly in full.yml, which can also
+# be started by hand (gh workflow run full.yml).
+
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**"]
+
+# A newer push to the same branch cancels the run still going.
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   pytest:
@@ -17,11 +29,12 @@ jobs:
       # The layout and notch planner are pure Python (no FreeCAD needed).
       - run: python -m pytest -q tests
 
-  freecad:
+  freecad-smoke:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
-      # Pinned on purpose; bump deliberately. The official AppImage is
-      # extracted rather than mounted, so the runner needs no FUSE.
+      # Pinned on purpose; bump deliberately (also in full.yml). The official
+      # AppImage is extracted rather than mounted, so the runner needs no FUSE.
       FREECAD_VERSION: "1.1.4"
     steps:
       - uses: actions/checkout@v7
@@ -45,18 +58,6 @@ jobs:
           ./FreeCAD.AppImage --appimage-extract > /dev/null
 
       # freecadcmd exits 0 even when the script raises, so the runner greps
-      # each test's own log in tests/out/ for its success marker. The same
-      # script is what was run locally against this AppImage.
-      - name: Headless FreeCAD tests (walls, notches, joints, interference)
-        run: tests/run_appimage_tests.sh ./squashfs-root/usr/bin
-
-      # Screenshots need a real X server: Qt offscreen has no OpenGL for
-      # FreeCAD's 3D view and saveImage() hangs, so these run under xvfb.
-      - name: Install xvfb
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb xauth libegl1 libgl1 libxkbcommon-x11-0 \
-            libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0
-
-      - name: GUI screenshot tests (xvfb)
-        run: tests/run_appimage_tests.sh ./squashfs-root/usr/bin --gui-only
+      # each test's own log in tests/out/ for its success marker.
+      - name: FreeCAD smoke tests (headless basics, saddle house, gable roof)
+        run: tests/run_appimage_tests.sh ./squashfs-root/usr/bin --smoke

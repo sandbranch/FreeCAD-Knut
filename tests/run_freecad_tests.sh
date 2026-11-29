@@ -1,6 +1,7 @@
 #!/bin/sh
 # Run the FreeCAD-side tests against the Flatpak FreeCAD, one at a time,
 # each capped at 2 GB of memory. Results land in tests/out/.
+# --smoke stops after the fast subset CI runs on every push.
 #
 # The GUI test needs a real X server: Qt's offscreen platform in the Flatpak
 # build has no OpenGL ("QOpenGLWidget is not supported on this platform") and
@@ -14,6 +15,12 @@ timeout 300 $CAP flatpak run --command=FreeCADCmd org.freecad.FreeCAD \
     tests/fc_headless_test.py >/dev/null 2>&1
 cat tests/out/fc_headless_test.txt
 grep -q KNUT_HEADLESS_OK tests/out/fc_headless_test.txt || status=1
+
+timeout 600 $CAP flatpak run --command=FreeCADCmd org.freecad.FreeCAD \
+    tests/fc_smoke_test.py >/dev/null 2>&1
+cat tests/out/fc_smoke_test.txt
+grep -q KNUT_SMOKE_OK tests/out/fc_smoke_test.txt || status=1
+[ "${1:-}" = "--smoke" ] && exit $status
 
 timeout 900 $CAP flatpak run --command=FreeCADCmd org.freecad.FreeCAD \
     tests/fc_notch_test.py >/dev/null 2>&1

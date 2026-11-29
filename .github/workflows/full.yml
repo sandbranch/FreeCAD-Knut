@@ -1,0 +1,91 @@
+name: Full FreeCAD suites
+
+# Nightly and on demand (gh workflow run full.yml): every FreeCAD test suite
+# plus the screenshots, about 20 minutes. Pushes run only the smoke subset
+# (test.yml). The scheduled run skips itself when main has not changed since
+# the last successful full run, so quiet days cost nothing.
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  changed:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          last=$(gh api "repos/${{ github.repository }}/actions/workflows/full.yml/runs?status=success&branch=main&per_page=1" \
+                 --jq '.workflow_runs[0].head_sha // ""')
+          if [ "$last" = "${{ github.sha }}" ]; then
+            echo "main unchanged since the last successful full run ($last); skipping"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  freecad:
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      FREECAD_VERSION: "1.1.4"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache the FreeCAD AppImage
+        id: cache
+        uses: actions/cache@v6
+        with:
+          path: FreeCAD.AppImage
+          key: freecad-appimage-${{ env.FREECAD_VERSION }}-x86_64-py311
+
+      - name: Download the FreeCAD AppImage
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          curl -sSfL -o FreeCAD.AppImage \
+            "https://github.com/FreeCAD/FreeCAD/releases/download/${FREECAD_VERSION}/FreeCAD_${FREECAD_VERSION}-Linux-x86_64-py311.AppImage"
+
+      - name: Extract the AppImage
+        run: |
+          chmod +x FreeCAD.AppImage
+          ./FreeCAD.AppImage --appimage-extract > /dev/null
+
+      # freecadcmd exits 0 even when the script raises, so the runner greps
+      # each test's own log in tests/out/ for its success marker.
+      - name: Headless FreeCAD suites (walls, notches, joints, profiles, features, roof, step 4)
+        run: tests/run_appimage_tests.sh ./squashfs-root/usr/bin
+
+      # Screenshots need a real X server: Qt offscreen has no OpenGL for
+      # FreeCAD's 3D view and saveImage() hangs, so these run under xvfb.
+      - name: Install xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libegl1 libgl1 libxkbcommon-x11-0 \
+            libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0
+
+      - name: GUI screenshot tests (xvfb)
+        run: tests/run_appimage_tests.sh ./squashfs-root/usr/bin --gui-only
+
+      - name: Keep the logs and screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: freecad-test-output
+          path: |
+            tests/out/*.txt
+            tests/out/*.png
+          retention-days: 7

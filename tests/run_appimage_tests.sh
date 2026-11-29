@@ -2,15 +2,17 @@
 # Run the FreeCAD-side tests against an extracted FreeCAD AppImage, one at a
 # time. Used by CI (.github/workflows/test.yml) and runnable locally:
 #
-#   tests/run_appimage_tests.sh /path/to/squashfs-root/usr/bin [--gui | --gui-only]
+#   tests/run_appimage_tests.sh /path/to/squashfs-root/usr/bin [--gui | --gui-only | --smoke]
 #
 # freecadcmd exits 0 even when a script raises, so every test writes its own
 # log in tests/out/ and this script greps for the success marker.
 # --gui also runs the screenshot tests, --gui-only runs just those; they
 # need xvfb-run (Qt offscreen gives FreeCAD no OpenGL context).
+# --smoke runs only the fast subset used on every push (headless basics and
+# fc_smoke_test.py: one notch type and a basic roof); the rest runs nightly.
 set -u
 cd "$(dirname "$0")/.."
-BIN=${1:?usage: run_appimage_tests.sh FREECAD_BIN_DIR [--gui | --gui-only]}
+BIN=${1:?usage: run_appimage_tests.sh FREECAD_BIN_DIR [--gui | --gui-only | --smoke]}
 GUI=${2:-}
 status=0
 
@@ -36,8 +38,14 @@ run_gui() {  # script marker
 }
 
 mkdir -p tests/out
+if [ "$GUI" = "--smoke" ]; then
+    run tests/fc_headless_test.py KNUT_HEADLESS_OK
+    run tests/fc_smoke_test.py KNUT_SMOKE_OK
+    exit $status
+fi
 if [ "$GUI" != "--gui-only" ]; then
     run tests/fc_headless_test.py KNUT_HEADLESS_OK
+    run tests/fc_smoke_test.py KNUT_SMOKE_OK
     run tests/fc_notch_test.py KNUT_NOTCH_OK
     run tests/fc_joint_test.py KNUT_JOINT_OK
     run tests/fc_profile_test.py KNUT_PROFILE_OK
