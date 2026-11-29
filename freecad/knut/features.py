@@ -684,3 +684,83 @@ def make_wall_set(points=None, base=None, closed=True, doc=None, interior=(), **
     sync_walls(obj)
     doc.recompute()
     return obj
+
+
+# --------------------------------------------------------------------------
+# Log list (cut list)
+# --------------------------------------------------------------------------
+
+
+def log_list(wall_set):
+    """Rows of ``cutlist.LogRow`` for every log and purlin of ``wall_set``,
+    with stock length (extent of the finished pieces along the log axis)
+    and net volume measured on the finished solids."""
+    from . import cutlist
+
+    lay = layout_for(wall_set)
+    plan = notch_plan_for(wall_set, lay)
+    by_key = {notches.key(lg): lg for lg in lay.all_logs}
+    rows = cutlist.log_rows(lay, plan)
+    logs = [lg for w in lay.walls for lg in w.logs] + lay.purlins
+    for row, lg in zip(rows, logs):
+        solids = geometry.notched_log_solid(lg, plan, by_key).Solids
+        row.pieces = len(solids)
+        row.net_volume = sum(s.Volume for s in solids)
+        start, d, n = geometry._frame(lg)
+        s = []
+        for sol in solids:
+            for e in sol.Edges:
+                s += [(p - start).dot(d) for p in e.discretize(24)]
+        row.stock_length = (max(s) - min(s)) if s else 0.0
+    return rows
+
+
+def write_log_list_csv(wall_set, path, rows=None):
+    from . import cutlist
+
+    rows = rows if rows is not None else log_list(wall_set)
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        f.write(cutlist.to_csv(rows))
+    return rows
+
+
+def make_log_list_sheet(wall_set, rows=None, name="LogList"):
+    """A Spreadsheet with the log list and the totals per diameter. Reuses a
+    sheet with the same label, so running it again refreshes the list."""
+    from . import cutlist
+
+    doc = wall_set.Document
+    rows = rows if rows is not None else log_list(wall_set)
+    label = f"{wall_set.Label}_{name}"
+    found = [o for o in doc.Objects if o.TypeId == "Spreadsheet::Sheet" and o.Label == label]
+    sheet = found[0] if found else doc.addObject("Spreadsheet::Sheet", name)
+    sheet.Label = label
+    sheet.clearAll()
+
+    def col(i):
+        s = ""
+        i += 1
+        while i:
+            i, r = divmod(i - 1, 26)
+            s = chr(65 + r) + s
+        return s
+
+    def put(r, c, v):
+        if isinstance(v, str):
+            v = "'" + v
+        sheet.set(f"{col(c)}{r}", str(v))
+
+    table = cutlist.table(rows)
+    for r, line in enumerate(table, start=1):
+        for c, v in enumerate(line):
+            put(r, c, v)
+    r0 = len(table) + 2
+    for c, h in enumerate(["diameter", "count", "total_length_m", "total_volume_m3",
+                           "raw_volume_m3"]):
+        put(r0, c, h)
+    for i, t in enumerate(cutlist.totals(rows), start=1):
+        for c, v in enumerate([t.diameter, t.count, round(t.length / 1000, 3),
+                               round(t.volume / 1e9, 4), round(t.raw_volume / 1e9, 4)]):
+            put(r0 + i, c, v)
+    doc.recompute()
+    return sheet

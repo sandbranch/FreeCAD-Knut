@@ -130,6 +130,52 @@ try:
                                 GableWalls=[1, 3], PurlinDiameter=200)
     U.house_check(log, "square dovetail gables", ws)
     App.closeDocument(doc.Name)
+    # Log list on a small gable house with a door.
+    import csv
+    doc = App.newDocument("LogList")
+    ws = features.make_wall_set(rectangle(4000, 3000), doc=doc, LogCount=5, GableWalls=[1, 3])
+    features.make_opening(ws, wall=0, offset=1200, width=900, sill=0, height=4 * H, kind="Door")
+    rows = features.log_list(ws)
+    lay = features.layout_for(ws)
+    check(len(rows) == len(lay.logs) + len(lay.purlins), f"log list: {len(rows)} rows")
+    objs = features.walls_of(ws) + [features.roof_of(ws)]
+    vol = sum(s.Volume for o in objs for s in o.Shape.Solids)
+    check(abs(sum(r.net_volume for r in rows) - vol) < 1.0,
+          f"net volumes add up to the objects' volume ({vol / 1e9:.4f} m3)")
+    check(all(r.net_volume <= r.raw_volume * (1 + 1e-6) for r in rows),
+          "net volume never above raw volume")
+    halves = [r for r in rows if r.kind == "half log"]
+    log("half logs raw/net", [(round(r.raw_volume), round(r.net_volume)) for r in halves])
+    check(halves and all(abs(r.net_volume / r.raw_volume - 1) < 1e-5 for r in halves),
+          "uncut bottom half logs: raw volume (section area x length) = solid volume")
+    check(all(r.net_volume < r.raw_volume - 1e3 for r in rows if r.kind == "gable log"),
+          "gable logs lose wood to the roof cuts")
+    g = [r for r in rows if r.wall == 1 and r.kind == "gable log"]
+    check(g and all(r.stock_length < r.axis_length - 1 for r in g) and
+          all(a.stock_length > b.stock_length for a, b in zip(g, g[1:])),
+          f"gable stock lengths shorten upwards {[round(r.stock_length) for r in g]}")
+    w0 = [r for r in rows if r.wall == 0 and r.kind == "log"][0]
+    check(abs(w0.stock_length - w0.axis_length) < 1e-3, "plain log: stock = axis length")
+    pu = [r for r in rows if r.kind == "purlin"]
+    check(len(pu) == 3 and all(abs(r.stock_length - r.axis_length) < 1e-3 for r in pu),
+          "purlins: stock = axis length")
+    door = [r for r in rows if r.wall == 0 and r.openings == 1]
+    check(door and all(r.pieces == 2 for r in door), "door logs: 1 opening, 2 pieces")
+    sheet = features.make_log_list_sheet(ws, rows)
+    check(sheet.get("A1") == "label" and sheet.get("A2") == "W0-01",
+          "spreadsheet header and first row")
+    path = os.path.join(U.OUT, "loglist.csv")
+    features.write_log_list_csv(ws, path, rows)
+    with open(path, encoding="utf-8") as f:
+        lines = list(csv.reader(f))
+    check(lines[0][0] == "label" and len(lines[1:1 + len(rows)]) == len(rows),
+          "CSV written with one line per log")
+    tot = [ln for ln in lines if ln and ln[0] == "diameter"]
+    log("CSV totals", lines[-1])
+    check(len(tot) == 1, "CSV has the totals block")
+    sheet2 = features.make_log_list_sheet(ws, rows)
+    check(sheet2.Name == sheet.Name, "running it again refreshes the same sheet")
+    App.closeDocument(doc.Name)
     log("KNUT_ROOF_OK")
 except Exception:
     log("EXCEPTION")

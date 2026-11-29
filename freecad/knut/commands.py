@@ -77,6 +77,41 @@ class OpeningCommand:
         doc.commitTransaction()
 
 
+class LogListCommand:
+    """Log list (cut list) of the selected wall set as a spreadsheet and CSV."""
+
+    def GetResources(self):
+        return {"MenuText": "Log list",
+                "ToolTip": "Per log: wall, course, length, profile, joints at each end, "
+                "groove; totals per diameter. Creates or refreshes a spreadsheet and, if the "
+                "document is saved, writes <document>_<wall set>_loglist.csv next to it"}
+
+    def _sets(self):
+        out = []
+        for o in Gui.Selection.getSelection():
+            if features.is_type(o, features.LogWall) and o.WallSet:
+                o = o.WallSet
+            if features.is_type(o, features.LogWallSet) and o not in out:
+                out.append(o)
+        return out
+
+    def IsActive(self):
+        return bool(self._sets())
+
+    def Activated(self):
+        import os
+
+        for ws in self._sets():
+            rows = features.log_list(ws)
+            features.make_log_list_sheet(ws, rows)
+            if ws.Document.FileName:
+                base = os.path.splitext(ws.Document.FileName)[0]
+                path = f"{base}_{ws.Label}_loglist.csv"
+                features.write_log_list_csv(ws, path, rows)
+                App.Console.PrintMessage(f"Log list written to {path}\n")
+
+
+Gui.addCommand("Knut_LogList", LogListCommand())
 Gui.addCommand("Knut_LogWalls", LogWallsCommand())
 Gui.addCommand("Knut_Opening", OpeningCommand())
 Gui.addCommand("Knut_SyncWalls", SyncWallsCommand())

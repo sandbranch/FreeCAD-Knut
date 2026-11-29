@@ -167,6 +167,19 @@ interior walls.
 
 ![Gable from inside, eaves wall hidden: gable logs notched around the purlins](docs/images/knut_gable_inside.png)
 
+* **Log list** (command *Log list* with a wall set or wall selected, or
+  `features.log_list(ws)` / `make_log_list_sheet(ws)` /
+  `write_log_list_csv(ws, path)`): one row per log and purlin with a mark
+  (`W<wall>-<course>`, `P<n>`), wall, course, kind (log, half log, gable
+  log, purlin), profile, diameter, width, height, axis length (projections
+  included), stock length (measured on the finished pieces, so gable logs
+  come out shorter), the joint at each end (notch type, T-junction, free
+  end), the groove (scribed, flat, none), notches along the log (T-junction
+  hosts, purlins), openings sawn through it, pieces, raw volume (section x
+  axis length) and net volume (the finished solids). Below the rows:
+  count, total length and volume per diameter. The command fills a
+  Spreadsheet (refreshed in place on the next run) and, when the document
+  is saved, writes `<document>_<wall set>_loglist.csv` next to it.
 * After notching no two logs intersect (checked: zero common volume between
   every pair, crossing logs at corners and stacked logs alike, also on a
   60/120 degree plan), and every notched pair is in contact.
