@@ -132,6 +132,41 @@ interior walls.
   "blind saddle notch"). Interior walls may end on other interior walls.
   After adding one, run *Sync walls with plan* (no objects are created
   during recompute).
+* **Gable ends and purlins** (group *Roof*): `GableWalls` lists the outer
+  walls that carry a log gable (for the default rectangle `[1, 3]`, the
+  short walls); their neighbours become the eaves walls. Two roof planes
+  rise at `RoofPitch` (default 27 degrees) from the top of each eaves wall's
+  top log, on its axis. The gable walls continue above the eaves, course by
+  course with their own parity, until less than 40 mm would be left under
+  the ridge (K3-Cottage's rule for walls trimmed by a roof slope: "a log is
+  not created, if the height of its residue in the wall is less than the
+  Minimum residue of sawcut"). Every gable log is cut along both roof
+  planes, so the logs shorten towards the ridge and their ends follow the
+  slope. Purlins (Swedish *åsar*, Norwegian *åser*): `PurlinCount` side
+  purlins per roof side, evenly spaced between the eaves and the ridge,
+  plus a ridge purlin (*mönsås*, `RidgePurlin`), all round logs of
+  `PurlinDiameter` whose tops touch the roof planes. They run from gable
+  to gable and project `GableOverhang` past the gable faces. Purlins are
+  never cut; every gable log they pass through is notched around them,
+  which often splits a gable log into separate pieces between purlins. The
+  top log of each eaves wall serves as the eaves purlin (KNL-002:
+  *raftestokk*, "Øverste stokk på langveggen"; *raftesperre*, the rafter
+  "fra nederste takås ut over raftestokken"). A `LogRoof` object (made by
+  *Sync walls* / `make_wall_set`) shows the purlins and, with
+  `ShowRoofPlanes`, the two roof planes reaching `EavesOverhang` past the
+  eaves wall faces. `RidgeHeight` reports the ridge. Not modelled yet:
+  rafters, roof boards, a cut on the eaves top log to the slope (the plane
+  passes through its top on the axis, so its outer half stands slightly
+  proud of the roof plane), and any traditional lock between purlin and
+  gable (the joint here is the gable log scribed around a whole purlin; how
+  Nordic builders cut it was not researched in sources yet).
+
+![Gable house: gable logs cut to a 27 degree roof, two side purlins and a ridge purlin](docs/images/knut_gable_iso.png)
+
+![Gable end, square on: logs follow the roof planes, purlins through the gable](docs/images/knut_gable_end.png)
+
+![Gable from inside, eaves wall hidden: gable logs notched around the purlins](docs/images/knut_gable_inside.png)
+
 * After notching no two logs intersect (checked: zero common volume between
   every pair, crossing logs at corners and stacked logs alike, also on a
   60/120 degree plan), and every notched pair is in contact.
@@ -395,6 +430,11 @@ FUSE), with the screenshot tests under xvfb.
   norm), 7.1: groove (medfar) width at least 45 % of the smallest log
   diameter in outer walls.
   https://sag.no/wp-content/uploads/2023/10/bransjenormforlaftebyggkn-1.pdf
+* K3-Cottage User Guide v7.2, 10.4 "Wall Trimming by Roof Slope" and
+  10.5 "Creating a Log Gable Using Consoles and Openings" (pp. 93 to 99):
+  walls trimmed to roof slopes, chamfered log ends, residue rules (log
+  dropped under the minimum residue of sawcut, half log when the residue
+  lies in one half of the course).
 * Treteknisk, *Fokus på tre* 44: cross walls sit half a log height higher;
   under- and over-cuts lock the logs; settling 2.5 to 3 cm per metre.
   https://www.treteknisk.no/resources/6.-publikasjoner/1.-fokus-pa-tre/Fokus-nr-44.pdf
