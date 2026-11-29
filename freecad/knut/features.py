@@ -1170,3 +1170,93 @@ def export_btlx(wall_set, path, parts=None):
     with open(path, "w", encoding="utf-8") as f:
         f.write(btlx.to_xml(name, parts))
     return parts
+
+
+# --------------------------------------------------------------------------
+# Knut house: a complete small cabin from a handful of parameters
+# --------------------------------------------------------------------------
+
+#: Sjömar 1988 p. 82: "Normalt brukar tröskelstocken vara den andra, tredje
+#: eller fjärde stocken": the threshold log is the second log (course 1, the
+#: sill being course 0); the door opening starts on top of it, above the
+#: floor joists in the seam over the sill.
+THRESHOLD_COURSE = 1
+
+
+def _course_opening(lay, wall, z_bottom_course, target_height, keep_above=2):
+    """(sill, cut height) of an opening from the bottom of course
+    ``z_bottom_course`` to the top of the course whose top lies nearest
+    ``target_height`` above it, leaving ``keep_above`` courses over it.
+    Sill and head on log edges, so no thin residue is left (the logs above
+    and below lose only their groove lips)."""
+    logs = [lg for lg in lay.walls[wall].logs if not lg.gable]
+    lo = logs[z_bottom_course]
+    z0 = lo.bottom
+    best = None
+    for lg in logs[z_bottom_course:len(logs) - keep_above]:
+        d = abs(lg.top - z0 - target_height)
+        if best is None or d < best[0]:
+            best = (d, lg.top)
+    z1 = best[1] if best else lo.top
+    return z0 - lay.params.base, z1 - z0
+
+
+def _first_course_above(lay, wall, height):
+    logs = [lg for lg in lay.walls[wall].logs if not lg.gable]
+    base = lay.params.base
+    for k, lg in enumerate(logs):
+        if lg.bottom - base >= height - 1e-6:
+            return k
+    return len(logs) - 1
+
+
+def make_knut_house(length=5000.0, width=4000.0, log_count=12, diameter=250.0,
+                    course_height=235.0, pitch=27.0, doc=None, **params):
+    """A small cabin: Nordic knut corners, a hewn sill, a door standing on
+    the second log (the threshold log) and two windows with bucks, log gables on the
+    short walls with seam purlins and reistro, dovetailed floor joists
+    across the short span and corner stones.
+
+    Walls run counter-clockwise from the origin: 0 (front, ``length``), 1
+    (right gable), 2 (back), 3 (left gable). Openings are placed on log
+    edges from the layout (sill and head on course lines) with a 3 %
+    settling space above the frame. Further ``params`` override wall set
+    properties (e.g. ``NotchType``). Returns the wall set.
+    """
+    doc = doc or App.ActiveDocument or App.newDocument("KnutHouse")
+    from .layout import rectangle as _rect
+
+    kw = dict(LogCount=int(log_count), Diameter=diameter, CourseHeight=course_height,
+              NotchType="Nordic knut (rundknut)",
+              SillType="Hewn trapezoid (Sjömar Fig. 42)",
+              GableWalls=[1, 3], RoofPitch=pitch, RoofDeck="Boards on purlins (reistro)",
+              BeamWalls=[0, 2], FloorJoists=True,
+              JoistJoint="Dovetail (laxstjärt, Jonsson 2021)", Foundation="Corner stones")
+    kw.update(params)
+    ws = make_wall_set(_rect(length, width), doc=doc, **kw)
+    ws.Label = "KnutHouse"
+    lay = layout_for(ws)
+    rate = float(ws.SettlingAllowance) / 100.0
+    slot, slot_depth, buck = 38.0, 100.0, 50.0  # Gott's spline slot; buck flange
+
+    def add(kind, wall, offset, w, first_course, target):
+        sill, cut = _course_opening(lay, wall, first_course, target)
+        frame = cut / (1.0 + rate)
+        make_opening(ws, wall=wall, offset=offset, width=w, sill=sill, height=frame,
+                     kind=kind, slot_width=slot, slot_depth=slot_depth,
+                     settling=cut - frame, buck=buck, recompute=False)
+
+    add("Door", 0, 1200.0, 900.0, THRESHOLD_COURSE + 1, 1950.0)
+    # Front window beside the door if it keeps ILBA 5.F's clearance (25.4 cm +
+    # D/2 from the corner), else centred in the back wall.
+    clear = notches.ILBA_OPENING_CLEARANCE + diameter / 2.0
+    off = max(1200.0 + 900.0 + 600.0, length - 1200.0 - 1000.0)
+    wall = 0
+    if off + 1000.0 > length - clear:
+        wall, off = 2, (length - 1000.0) / 2.0
+    k = _first_course_above(lay, wall, 800.0)
+    add("Window", wall, off, 1000.0, k, 1000.0)
+    k1 = _first_course_above(lay, 1, 800.0)
+    add("Window", 1, (width - 1000.0) / 2.0, 1000.0, k1, 1000.0)
+    doc.recompute()
+    return ws

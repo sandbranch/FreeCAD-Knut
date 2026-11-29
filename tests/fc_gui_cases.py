@@ -99,6 +99,10 @@ def cases():
                                       RafterBoards=True),
                               interior=[((2500, 0), (2500, 4000))],
                               shots=["iso", _interior_gable], iso_height=6500),
+        "house": dict(points=rectangle(5000, 4000), kw={},
+                      maker=lambda doc: __import__("freecad.knut.features",
+                                                   fromlist=["x"]).make_knut_house(doc=doc),
+                      shots=["iso", _house_front], iso_height=8000),
         "teesblind": dict(points=rectangle(6000, 4000),
                           kw=dict(LogCount=6, TeeJoint="Blind"),
                           interior=[((3000, 0), (3000, 4000)), ((3000, 2000), (6000, 2000))],
@@ -326,6 +330,11 @@ def _interior_gable(doc, ws, look):
     walls[0].ViewObject.Visibility = True
 
 
+def _house_front(doc, ws, look):
+    """The Knut house from the front left: door and window wall, gable."""
+    look("front", (2500, 2000, 2000), (2500 - 7000, 2000 - 9000, 5500), 8500)
+
+
 def _floor_cutaway(doc, ws, look):
     """Wall 0 hidden: joists in the sill seam, ceiling beams under the top
     log, the foundation wall below."""
@@ -421,8 +430,11 @@ def shoot():
             Gui.updateGui()
         for name, case in CASES.items():
             doc = App.newDocument("Case_" + name)
-            ws = features.make_wall_set(case["points"], doc=doc,
-                                        interior=case.get("interior", ()), **case["kw"])
+            if case.get("maker"):
+                ws = case["maker"](doc)
+            else:
+                ws = features.make_wall_set(case["points"], doc=doc,
+                                            interior=case.get("interior", ()), **case["kw"])
             if case.get("after"):
                 case["after"](doc, ws)
                 doc.recompute()

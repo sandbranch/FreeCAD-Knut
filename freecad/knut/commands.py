@@ -33,6 +33,64 @@ class LogWallsCommand:
         doc.commitTransaction()
 
 
+class KnutHouseCommand:
+    """A complete small cabin (demo and starting point)."""
+
+    def GetResources(self):
+        return {"Pixmap": ICON, "MenuText": "Knut house",
+                "ToolTip": "A complete small log cabin: Nordic knut corners, hewn sill, a door "
+                "and two windows with bucks, log gables with purlins and roof boards, floor "
+                "joists, corner stones. Asks for length, width, log count, diameter and roof "
+                "pitch; everything stays editable in the properties"}
+
+    def IsActive(self):
+        return True
+
+    def Activated(self):
+        vals = self._ask()
+        if vals is None:
+            return
+        doc = App.ActiveDocument or App.newDocument("KnutHouse")
+        doc.openTransaction("Knut house")
+        features.make_knut_house(doc=doc, **vals)
+        doc.commitTransaction()
+        Gui.SendMsgToActiveView("ViewFit")
+        Gui.activeDocument().activeView().viewIsometric()
+
+    def _ask(self):
+        try:
+            from PySide import QtGui
+        except ImportError:
+            return {}
+        d = QtGui.QDialog(Gui.getMainWindow())
+        d.setWindowTitle("Knut house")
+        form = QtGui.QFormLayout(d)
+        boxes = {}
+        for key, label, val, lo, hi, dec in (
+                ("length", "Length (wall axes, mm)", 5000.0, 2500.0, 20000.0, 0),
+                ("width", "Width (wall axes, mm)", 4000.0, 2500.0, 12000.0, 0),
+                ("log_count", "Logs per wall", 12, 6, 40, 0),
+                ("diameter", "Log diameter (mm)", 250.0, 150.0, 450.0, 0),
+                ("pitch", "Roof pitch (degrees)", 27.0, 10.0, 60.0, 1)):
+            b = QtGui.QSpinBox() if key == "log_count" else QtGui.QDoubleSpinBox()
+            if key != "log_count":
+                b.setDecimals(dec)
+            b.setRange(lo, hi)
+            b.setValue(val)
+            form.addRow(label, b)
+            boxes[key] = b
+        bb = QtGui.QDialogButtonBox(QtGui.QDialogButtonBox.Ok | QtGui.QDialogButtonBox.Cancel)
+        bb.accepted.connect(d.accept)
+        bb.rejected.connect(d.reject)
+        form.addRow(bb)
+        if not d.exec_():
+            return None
+        out = {k: b.value() for k, b in boxes.items()}
+        # Course height for the diameter: ILBA window as for the default 235/250.
+        out["course_height"] = round(out["diameter"] * 0.94, 1)
+        return out
+
+
 class SyncWallsCommand:
     """Add or remove wall objects after the plan's segment count changed."""
 
@@ -140,5 +198,6 @@ class ExportBTLxCommand(LogListCommand):
 Gui.addCommand("Knut_ExportBTLx", ExportBTLxCommand())
 Gui.addCommand("Knut_LogList", LogListCommand())
 Gui.addCommand("Knut_LogWalls", LogWallsCommand())
+Gui.addCommand("Knut_House", KnutHouseCommand())
 Gui.addCommand("Knut_Opening", OpeningCommand())
 Gui.addCommand("Knut_SyncWalls", SyncWallsCommand())

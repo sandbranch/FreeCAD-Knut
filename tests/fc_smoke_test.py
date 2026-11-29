@@ -74,6 +74,22 @@ try:
     check(any(lg.gable for lg in lay.logs), "gable courses above the eaves")
     App.closeDocument(doc.Name)
 
+    # The Knut house quick start, small: builds, valid, the plan's solid count.
+    doc = App.newDocument("SmokeHouse")
+    t0 = time.time()
+    ws = features.make_knut_house(3600, 3000, log_count=8, doc=doc)
+    log(f"time build Knut house {time.time() - t0:.2f}s")
+    check(all("KNL-002" in w for w in ws.Warnings), f"Knut house warnings {list(ws.Warnings)}")
+    pieces, plan, lay = U.log_pieces(ws)
+    objs = features.walls_of(ws) + [features.roof_of(ws), features.members_of(ws)]
+    n_obj = sum(len(o.Shape.Solids) for o in objs)
+    n_plan = sum(len(v) for v in pieces.values()) + len(lay.members) + len(lay.roof.deck)
+    check(n_obj == n_plan and all(o.Shape.isValid() for o in objs),
+          f"Knut house: {n_obj} valid solids, as planned")
+    check(len(ws.Openings) == 3 and features.bucks_of(ws) is not None,
+          "door, two windows, bucks")
+    App.closeDocument(doc.Name)
+
     log(f"time total {time.time() - t_all:.1f}s")
     log("KNUT_SMOKE_OK")
 except Exception:

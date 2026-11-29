@@ -16,6 +16,21 @@ interior walls.
 
 ## What it does today
 
+![Knut house quick start: Nordic knut, hewn sill, door and windows with bucks, log gables, purlins, roof boards, floor joists, corner stones](docs/images/knut_house_iso.png)
+
+* **Knut house** command (or `features.make_knut_house(length, width,
+  log_count, diameter, course_height, pitch)`): a complete small cabin
+  from a handful of parameters, as a demo and a starting point. Nordic
+  knut corners, a hewn trapezoid sill, a door standing on the second log
+  (the threshold log; Sjömar 1988 p. 82: "Normalt brukar tröskelstocken
+  vara den andra, tredje eller fjärde stocken"), a window beside the door
+  (or in the back wall when there is no room for ILBA's clearance) and
+  one in a gable, all with jamb slots, bucks and 3 % settling space, sill
+  and head on log edges; log gables on the short walls with seam purlins
+  and reistro boards, dovetailed floor joists across the short span,
+  corner stones. Everything stays an ordinary wall set to edit; the
+  openings are placed once from the layout. Its only warning is the
+  KNL-002 groove note every Nordic house with ILBA's groove rule gets.
 * **Log walls** command: select a wire or sketch (closed or open), or select
   nothing to get a 6 x 4 m rectangle. It creates a `LogWallSet` holding the
   plan and the log parameters, plus one `LogWall` object per plan segment.
@@ -335,6 +350,8 @@ interior walls.
 ![Section through a joist at the bearing wall: through to the outer face, foundation set back 30 mm](docs/images/knut_floor_joint.png)
 
 ![D-log house: interior wall sawn flat on both sides](docs/images/knut_dloginterior_section.png)
+
+![Knut house from the front left](docs/images/knut_house_front.png)
 
 ![Chamfered purlin neck in round gable logs, pulled apart (Sjömar Fig. 98 B)](docs/images/knut_chamfer_apart.png)
 
