@@ -4,7 +4,7 @@
   <description>Stacked log walls with automatic corner notches</description>
   <version>0.1.0</version>
   <date>2026-11-28</date>
-  <maintainer email="david@katalystnord.com">David</maintainer>
+  <maintainer email="sandquist@gmail.com">David</maintainer>
   <license file="LICENSE">LGPL-2.1-or-later</license>
   <url type="repository" branch="main">https://github.com/sandbranch/FreeCAD-Knut.git</url>
   <icon>freecad/knut/resources/icons/knut.svg</icon>
