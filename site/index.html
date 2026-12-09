@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Knut for FreeCAD</title>
+<meta name="claude:search" content="The website of Knut, a free FreeCAD workbench for stacked log houses. It shows the corner joints, the log profiles, doors, windows and interior walls, gables and roofs, floors and sills, the log list and BTLx export, and how to install it. Dark tarred-timber bands with hewn-pine and Falu-red accents and large 3D renders, like a log builder's pattern sheet.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday: a maker's project site, exact about joints and where each rule comes from
+   IDEA a log builder's pattern sheet: tarred timber bands, hewn pine, numbered plates of finished cabins
+   PICTURE two plates in the first screen: the finished Knut house and the same house opened up
+   COLOUR tarred timber ground for bands, white sheets for renders, hewn pine #d9a25e support, Falu red accent
+   TYPE Barlow Condensed for titles, Barlow for text (shared with the Dome and Canopy sites)
+   LAYOUT title and key figures across the top, the two plates beneath; phone: title, plates stacked, figures */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#171412);--ink:light-dark(#1f1a16,#ece5dc);--mute:light-dark(#5f5850,#aea69c);--band:#2b2420;--band2:#362d27;--bandink:#f3ece2;--wood:#d9a25e;--wood2:light-dark(#8a5520,#e2b072);--glass:#c8553d;--rule:light-dark(#e6ddd2,#332b25);--sheet:#ffffff}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Barlow,system-ui,sans-serif;overflow-x:clip}
+img{max-width:100%;display:block}
+a{color:var(--wood2)}
+h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-height:1.05;letter-spacing:-.01em;text-wrap:balance;margin:0}
+h1{font-size:clamp(40px,6vw,72px)}
+h2{font-size:clamp(32px,4vw,46px);margin-bottom:14px}
+h3{font-size:24px;margin:0 0 6px}
+p{margin:0 0 14px;max-width:68ch}
+.wrap{max-width:1240px;margin:0 auto}
+.band{padding:clamp(32px,5vw,72px) max(5vw,16px)}
+.dark{background:var(--band);color:var(--bandink)}
+.dark a{color:#ebbd80}
+.dark .mute{color:#c3b8ab}
+.mute{color:var(--mute)}
+nav{position:sticky;top:0;z-index:5;background:var(--band);color:var(--bandink);border-bottom:1px solid #46392f}
+nav .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:4px 18px;padding:10px max(5vw,16px)}
+nav b{font:700 24px "Barlow Condensed",sans-serif;margin-right:auto;color:#fff}
+nav b span{color:var(--wood)}
+nav a{color:#e0d6c8;text-decoration:none;font-weight:500;padding:8px 0}
+nav a:hover,nav a:focus-visible{color:#fff;text-decoration:underline}
+.hero .lede{font-size:19px;max-width:60ch;color:#e0d6c8;margin-top:16px}
+.top{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:28px;align-items:end}
+.figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 22px}
+.figs div{border-top:2px solid var(--glass);padding-top:6px}
+.figs strong{display:block;font:700 34px/1 "Barlow Condensed",sans-serif;color:#fff;white-space:nowrap}
+.figs span{color:#c3b8ab;font-size:14.5px}
+.plates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:34px}
+.plate{background:var(--sheet);border-radius:6px;overflow:hidden;color:#1f1a16}
+.plate img{width:100%;aspect-ratio:16/10;object-fit:cover}
+.plate p{margin:0;padding:10px 14px 12px;font-size:15px;max-width:none}
+.plate p b{font-family:"Barlow Condensed",sans-serif;font-size:19px;margin-right:6px;color:#a8392a}
+.btns{display:flex;flex-wrap:wrap;gap:12px;margin-top:22px}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:4px;background:var(--wood);color:#1f1a16 !important;font-weight:600;text-decoration:none}
+.btn.ghost{background:transparent;color:#f3ece2 !important;border:1.5px solid #7a6a5c}
+.btn:focus-visible{outline:3px solid var(--glass);outline-offset:2px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:clamp(20px,4vw,48px);align-items:start}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:22px}
+.grid.four{grid-template-columns:repeat(4,minmax(0,1fr))}
+figure{margin:0;background:var(--sheet);border:1px solid var(--rule);border-radius:6px;overflow:hidden}
+.dark figure{border-color:#46392f}
+figure img{width:100%;aspect-ratio:16/10;object-fit:cover}
+figure.wide{margin-top:22px}
+figure.wide img{aspect-ratio:auto}
+figcaption{padding:9px 12px 11px;font-size:14.5px;line-height:1.45;color:#3f3730}
+figcaption b{color:#1f1a16}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+.dark th,.dark td{border-color:#4a3e35}
+th{font-weight:600;font-size:14px;color:var(--mute)}
+.dark th{color:#c3b8ab}
+td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+ul{padding-left:20px;margin:0 0 14px}
+li{margin-bottom:6px;max-width:70ch}
+code{font-size:.92em;background:light-dark(#f4ede3,#28211c);padding:1px 5px;border-radius:3px;overflow-wrap:anywhere}
+.dark code{background:#40352d}
+pre{background:#1f1a16;color:#ece5dc;padding:14px 16px;border-radius:6px;overflow-x:auto;font-size:14px;line-height:1.5}
+.cols{columns:2 300px;column-gap:40px}
+.cols li{break-inside:avoid}
+.note{border-left:3px solid var(--wood);padding:4px 0 4px 14px;color:var(--mute);font-size:15px}
+.dark .note{color:#c3b8ab}
+footer .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:28px}
+.fam{list-style:none;padding:0;columns:2 260px;column-gap:28px;font-size:15px}
+.fam li{break-inside:avoid;margin-bottom:8px}
+@media(max-width:900px){.top,.two,footer .wrap{grid-template-columns:minmax(0,1fr)}.grid.four{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.plates,.grid,.grid.four{grid-template-columns:minmax(0,1fr)}nav .wrap{gap:0 14px}nav a{font-size:15px}table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;text-align:right}.stack td::before{content:attr(data-l);text-align:left;color:var(--mute);flex:none;max-width:45%}}
+</style>
+</head>
+<body>
+<nav><div class="wrap"><b>Knut <span>for FreeCAD</span></b><a href="#house">House</a><a href="#joints">Joints</a><a href="#profiles">Profiles</a><a href="#roof">Roof</a><a href="#output">Log list</a><a href="#install">Install</a><a href="https://github.com/sandbranch/FreeCAD-Knut">GitHub</a></div></nav>
+
+<header class="band dark hero"><div class="wrap">
+  <div class="top">
+    <div>
+      <h1>Stacked log houses, every corner notched</h1>
+      <p class="lede">A free FreeCAD workbench for stacked log construction (Swedish: <i>knut</i>, the corner joint of a log building). Give it a floor plan and it stacks the logs, cuts the corner joints and the lateral grooves, saws the doors and windows, and raises the gables, purlins, roof deck, floor and sill. Every log is a solid of its own, and no two overlap.</p>
+      <div class="btns"><a class="btn" href="#install">Install it</a><a class="btn ghost" href="https://github.com/sandbranch/FreeCAD-Knut">Source on GitHub</a></div>
+    </div>
+    <div class="figs">
+      <div><strong>5 joints</strong><span>saddle, Nordic knut, enkelhaksknut, full and half dovetail</span></div>
+      <div><strong>4 profiles</strong><span>round, D-log, round on two sides, square or hewn</span></div>
+      <div><strong>0.0000 mm³</strong><span>overlap between every pair of solids in the house test</span></div>
+      <div><strong>LGPL-2.1</strong><span>free to use, change and share</span></div>
+    </div>
+  </div>
+  <div class="plates">
+    <div class="plate"><img src="img/house_iso.jpg" alt="A small log cabin with Nordic knut corners, a door and windows with bucks, log gables, purlins, roof boards and corner stones"><p><b>1</b>The Knut house: Nordic knut corners, a hewn sill, a door and windows with bucks, log gables and a board roof on purlins.</p></div>
+    <div class="plate"><img src="img/househall_cutaway.jpg" alt="The same cabin with the front wall and roof hidden, showing floor boards on joists, an interior wall with a door and ceiling boards on beams"><p><b>2</b>Front wall and roof hidden: floor boards on the joists, the interior wall with its door, ceiling boards on the beams.</p></div>
+  </div>
+</div></header>
+
+<section class="band" id="house"><div class="wrap">
+  <div class="two">
+    <div>
+      <h2>A first house in five minutes</h2>
+      <p>Press <b>Knut house</b> and answer six questions: length and width between the wall axes, logs per wall, log diameter, roof pitch, and whether you want an interior wall. The course height is set to 0.94 x the diameter, inside the groove window of the ILBA Log Building Standards.</p>
+      <p>You get an ordinary wall set to edit: one object per wall, a roof object, a members object for joists, beams, boards and corner stones, the bucks, and one object per door and window. Change <code>LogCount</code>, <code>Diameter</code>, <code>NotchType</code>, <code>RoofPitch</code> or the plan corners and everything rebuilds.</p>
+      <p>Openings are tied to a corner or the wall's centre and to courses, so a longer wall keeps the window 1200 mm from its corner and a new course height keeps sills and heads on log edges. When an edit leaves an opening without room, the wall set's <code>Warnings</code> say so.</p>
+    </div>
+    <figure><img src="img/house_front.jpg" alt="The Knut house seen from the front left, with the door and a window in the long wall"><figcaption><b>From the front left.</b> The door stands on the second log, the threshold log.</figcaption></figure>
+  </div>
+  <h3 style="margin-top:36px">What the Knut house is made of</h3>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Part</th><th>Default</th><th>Where it comes from</th></tr></thead>
+    <tbody>
+      <tr><td data-l="Part">Plan and walls</td><td data-l="Default">5 x 4 m, 12 logs per wall, D 250 mm, course height 235 mm</td><td data-l="Source">ILBA groove window: 231.8 to 241.9 mm for D 250</td></tr>
+      <tr><td data-l="Part">Corners</td><td data-l="Default">Nordic knut, hexagonal neck</td><td data-l="Source">Björk 2021</td></tr>
+      <tr><td data-l="Part">Sill</td><td data-l="Default">hewn trapezoid, half sills on a level base</td><td data-l="Source">Sjömar 1988, Fig. 42</td></tr>
+      <tr><td data-l="Part">Door</td><td data-l="Default">on the second log</td><td data-l="Source">Sjömar 1988 p. 82</td></tr>
+      <tr><td data-l="Part">Openings</td><td data-l="Default">38 x 100 mm jamb slots, 50 mm bucks, 3 % settling space</td><td data-l="Source">Gott; KNL-002; Fokus på tre 44</td></tr>
+      <tr><td data-l="Part">Roof</td><td data-l="Default">27 degrees, log gables, seam purlins, roof boards (reistro), ridge boards</td><td data-l="Source">Norwegian fjordungsraust; Sjömar; Andersson 2016</td></tr>
+      <tr><td data-l="Part">Floor and ceiling</td><td data-l="Default">dovetailed joists across the short span, floor boards, ceiling beams under the top log, ceiling boards</td><td data-l="Source">Jonsson 2021; Andersson 2016; Sjömar p. 157</td></tr>
+      <tr><td data-l="Part">Foundation</td><td data-l="Default">corner stones</td><td data-l="Source">Sjömar p. 86</td></tr>
+      <tr><td data-l="Part">Interior wall</td><td data-l="Default">optional, rises into the roof as a gable, with a door</td><td data-l="Source">Sjömar p. 152</td></tr>
+    </tbody>
+  </table></div>
+  <p class="mute" style="margin-top:12px">Its only warning is the KNL-002 groove note that every Nordic knut house gets: the Norwegian industry norm wants a wider groove than ILBA allows. Sizes no source gives (board widths, rafter and joist sections, the verge overhang) are chosen and marked so in the property tooltips.</p>
+</div></section>
+
+<section class="band dark" id="joints"><div class="wrap">
+  <div class="two">
+    <div>
+      <h2>Corner joints, cut by one rule</h2>
+      <p>Every log first gives up its own shaping, such as the Nordic neck or its share of a joint on its top. Every cut then removes the shaped lower log of an overlapping pair from the upper log, never the reverse. So each finished log lies inside its own shaped solid and outside every lower log it touches: no two logs can intersect, whatever the joint. The same rule gives the corner cups, the lateral grooves and both haks of the Nordic knut.</p>
+      <p>Logs with the same cuts relative to their own height are built once and moved: a 48-log house needs 8 booleans, and a full rebuild takes about 2 s instead of 15.6 s.</p>
+      <p>A <code>NotchGap</code> can leave a vertical gap in every joint, such as Björk's 10 mm caulking space; it is off by default, as no source gives a size for a design model.</p>
+    </div>
+    <figure><img src="img/nordic_corner.jpg" alt="A Nordic knut corner of round logs, with the necked log heads projecting past the corner"><figcaption><b>Nordic knut (rundknut).</b> Every log is shaped to a hexagonal neck, with an upper and a lower hak.</figcaption></figure>
+  </div>
+  <div class="grid">
+    <figure><img src="img/corner.jpg" alt="Saddle notch corner of round logs" loading="lazy"><figcaption><b>Saddle (round notch).</b> A cup in the underside of the upper log, scribed to the log below; it cannot hold water.</figcaption></figure>
+    <figure><img src="img/nordic_exploded.jpg" alt="A Nordic knut corner column pulled apart, logs alternating in two colours" loading="lazy"><figcaption><b>Nordic knut, pulled apart.</b> Neck middle width 0.64 D, from Björk's 140 mm for D 220.</figcaption></figure>
+    <figure><img src="img/enkelhak_exploded.jpg" alt="An enkelhaksknut corner column pulled apart" loading="lazy"><figcaption><b>Enkelhaksknut.</b> Björk's single lock: a tröskel outside and a deeper inhak inside that takes a tooth.</figcaption></figure>
+    <figure><img src="img/dovetail_exploded.jpg" alt="A full dovetail corner column of square logs pulled apart" loading="lazy"><figcaption><b>Full dovetail.</b> Flush ends, one sloped plane per crossing, 15 degrees by default.</figcaption></figure>
+    <figure><img src="img/skewdove_corner.jpg" alt="A skewed dovetail corner of square logs" loading="lazy"><figcaption><b>Skewed corners.</b> Dovetails from 30 to 150 degrees; the plane follows both logs.</figcaption></figure>
+    <figure><img src="img/blinddove_column.jpg" alt="A dovetailed blind notch at a T-junction, host and interior logs pulled apart" loading="lazy"><figcaption><b>Blind dovetail at a tee.</b> The interior log cannot be pulled out (ILBA 3.C).</figcaption></figure>
+  </div>
+  <p class="mute" style="margin-top:18px">The fit is checked against the ILBA Log Building Standards (2000) and reported as warnings, never as errors: groove width and depth, wood left uncut at the notch, and how far a log runs past the notch edge. The default projection is the shortest that leaves 230 mm past the notch edge, also on skewed corners. The defaults pass every check.</p>
+</div></section>
+
+<section class="band" id="profiles"><div class="wrap">
+  <div class="two">
+    <div>
+      <h2>Four log profiles</h2>
+      <p>The profile is swappable on a finished house, and walls, notches and grooves follow it. Every profile is one shape, the log's circle clipped by a box, so the notch rule and the proof of zero overlap hold unchanged.</p>
+      <ul>
+        <li><b>Round</b>, the default.</li>
+        <li><b>D-log</b>: round outside, sawn flat inside. Interior walls are sawn flat on both faces.</li>
+        <li><b>Round on two sides</b>: flat faces inside and out, round top and bottom (<i>bilat timmer</i>).</li>
+        <li><b>Square or hewn</b>: courses sit flat on flat, with or without wane.</li>
+      </ul>
+      <p>Each log is grooved along its underside to the shape of the log below. For equal round logs the groove is D minus H deep and the square root of D² minus H² wide: 85 mm wide and 15 mm deep at the defaults.</p>
+    </div>
+    <figure><img src="img/log_underside.jpg" alt="One round log seen from below, with cups at the corners and a groove along its underside" loading="lazy"><figcaption><b>One log from below.</b> Cups at the corner, the lateral groove along the underside.</figcaption></figure>
+  </div>
+  <figure class="wide"><img src="img/profiles.jpg" alt="Five corners side by side: round, D-log, round on two sides, square or hewn, and square or hewn with wane, each with a section through the wall" loading="lazy"><figcaption><b>The profiles.</b> Round, D-log, round on two sides, square or hewn with and without wane; the insets are sections through one wall.</figcaption></figure>
+  <h3 style="margin-top:36px">Which joint goes with which profile</h3>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Profile</th><th>Saddle</th><th>Nordic knut, enkelhaksknut</th><th>Dovetail, half dovetail</th></tr></thead>
+    <tbody>
+      <tr><td data-l="Profile">Round</td><td data-l="Saddle">yes</td><td data-l="Nordic">yes</td><td data-l="Dovetail">refused: needs flat faces</td></tr>
+      <tr><td data-l="Profile">D-log</td><td data-l="Saddle">yes</td><td data-l="Nordic">yes, warns if the flat face cuts into the neck</td><td data-l="Dovetail">refused: round outside</td></tr>
+      <tr><td data-l="Profile">Round on two sides</td><td data-l="Saddle">yes</td><td data-l="Nordic">yes, warns if the faces are narrower than the neck</td><td data-l="Dovetail">yes</td></tr>
+      <tr><td data-l="Profile">Square or hewn</td><td data-l="Saddle">yes, as a boxed lap</td><td data-l="Nordic">refused: the neck needs a round top and bottom</td><td data-l="Dovetail">yes</td></tr>
+    </tbody>
+  </table></div>
+  <p class="mute" style="margin-top:12px">A refused combination falls back to the saddle rule by shape, with a warning, so the logs still never overlap.</p>
+</div></section>
+
+<section class="band dark" id="openings"><div class="wrap">
+  <div class="two">
+    <div>
+      <h2>Doors, windows and interior walls</h2>
+      <p>An opening is sawn through every log in its height range, and the logs end either side of it. Jamb slots let a spline or jamb post take the settling (ILBA 5.D; Norwegian <i>beitski</i>, Swedish <i>gåt</i>), and a buck fills each slot as a T-shaped piece that stops at the frame height. The logs are sawn 3 % higher than the frame for settling, the rate for logs dried to about 20 %.</p>
+      <p>A log the opening would leave thinner than 40 mm is cut through, with a warning. An opening closer than 25.4 cm plus half a diameter to a crossing wall is reported (ILBA 5.F).</p>
+      <p>Interior walls meet the outer walls in T-junctions: <b>through</b>, with the interior logs projecting outside like a corner, or <b>blind</b>, stopping at the other wall's axis.</p>
+    </div>
+    <figure><img src="img/openings_iso.jpg" alt="Log walls with a door and a window, jamb slots at both sides of each" loading="lazy"><figcaption><b>A door and a window.</b> The logs end at the jambs, the header log above keeps its groove.</figcaption></figure>
+  </div>
+  <div class="grid">
+    <figure><img src="img/bucks_door.jpg" alt="A door in an interior wall with bucks in the jamb slots and a gap above them" loading="lazy"><figcaption><b>Bucks.</b> In the jamb slots, with the settling space left open above.</figcaption></figure>
+    <figure><img src="img/tees_junction.jpg" alt="A through T-junction where the interior wall's log heads project outside" loading="lazy"><figcaption><b>Through tee.</b> The interior logs project outside, the Nordic way.</figcaption></figure>
+    <figure><img src="img/teesblind_junction.jpg" alt="A blind T-junction with a plain outer wall face" loading="lazy"><figcaption><b>Blind tee.</b> The outer face stays plain.</figcaption></figure>
+  </div>
+</div></section>
+
+<section class="band" id="roof"><div class="wrap">
+  <div class="two">
+    <div>
+      <h2>Log gables and the roof</h2>
+      <p>The gable walls continue above the eaves course by course, each log cut along both roof planes, until less than 40 mm would be left under the ridge. Purlins (<i>åsar</i>) of 220 mm lie in the seams between gable courses, every second course down from the ridge, with a ridge purlin at the top; a clear span over 7 m is warned.</p>
+      <p>Where a purlin passes the gable it is hewn to a <b>squared neck</b> in a cut-out across the seam (Sjömar Fig. 98 C), or to a <b>chamfered neck</b> in notches of round gable logs (Fig. 98 B), or the gable is scribed round the whole purlin.</p>
+      <p>The deck is either roof boards on the purlins from eaves to ridge (<i>reistro</i>, 35 mm), let into the eaves log, or rafters on purlins (<i>ås-sparrtak</i>) with boards along the ridge on top. Interior walls can rise into the roof as gables with the purlins through them.</p>
+    </div>
+    <figure><img src="img/gable_end.jpg" alt="A log gable end seen square on, logs following the two roof planes, three purlins through it" loading="lazy"><figcaption><b>Gable end.</b> 27 degrees, two side purlins and a ridge purlin.</figcaption></figure>
+  </div>
+  <div class="grid">
+    <figure><img src="img/neck_apart.jpg" alt="A purlin with a squared neck between two gable logs, pulled apart" loading="lazy"><figcaption><b>Squared neck.</b> A rectangular cut-out spans the course seam.</figcaption></figure>
+    <figure><img src="img/chamfer_apart.jpg" alt="A purlin with a chamfered neck between round gable logs, pulled apart" loading="lazy"><figcaption><b>Chamfered neck.</b> Sloping flats and double notches in round logs.</figcaption></figure>
+    <figure><img src="img/reistro_section.jpg" alt="Section at the eaves showing a roof board let into the eaves log" loading="lazy"><figcaption><b>Reistro at the eaves.</b> The boards take wood from the eaves log.</figcaption></figure>
+    <figure><img src="img/rafters_section_all.jpg" alt="Section across the house with rafters on purlins under the roof" loading="lazy"><figcaption><b>Rafters on purlins.</b> Purlins one rafter depth below the gable top.</figcaption></figure>
+    <figure><img src="img/rafters_inside.jpg" alt="Rafters on purlins seen from inside the gable" loading="lazy"><figcaption><b>From inside.</b> Each rafter notched into the eaves log.</figcaption></figure>
+    <figure><img src="img/interiorgable_iso.jpg" alt="A log house with rafters and boards along the ridge over an interior gable" loading="lazy"><figcaption><b>Boards on rafters.</b> Over an interior gable.</figcaption></figure>
+  </div>
+</div></section>
+
+<section class="band dark" id="floor"><div class="wrap">
+  <div class="two">
+    <div>
+      <h2>Sill, floor and foundation</h2>
+      <p>The sill (<i>syll</i>) can be a thicker round log or hewn to a trapezoid with a flat underside. Every course above rises with it, so the corner joints work unchanged. On a level foundation the half-start walls take half sills; otherwise whole sills sit half a course lower.</p>
+      <p>Floor joists run across between two bearing walls, in a chosen seam, through to the outer face or housed, and may be dovetailed into the logs from above, one inch narrower each side at the neck (<i>laxstjärt</i>, Jonsson 2021). Ceiling beams go under the top log. Floor and ceiling boards lie on them, laid per room between interior walls.</p>
+      <p>Under it all: corner stones, or a foundation wall 300 mm high with its face 30 mm inside the sill.</p>
+    </div>
+    <figure><img src="img/sill_corner.jpg" alt="Hewn trapezoid sills at a corner on a foundation wall, with dovetailed joist ends" loading="lazy"><figcaption><b>Hewn sills at a corner.</b> A whole and a half sill on a foundation wall, joist tails let in.</figcaption></figure>
+  </div>
+  <div class="grid">
+    <figure><img src="img/floor_cutaway.jpg" alt="Floor joists in the sill seam and ceiling beams under the top log, one wall hidden" loading="lazy"><figcaption><b>Joists and beams.</b> In the sill seam and under the top log.</figcaption></figure>
+    <figure><img src="img/sill_section.jpg" alt="Section through a wall showing the hewn sill on a foundation wall" loading="lazy"><figcaption><b>Section.</b> The hewn sill on the foundation wall.</figcaption></figure>
+    <figure><img src="img/sill_dovetail.jpg" alt="Dovetailed joist ends let into the sill from above" loading="lazy"><figcaption><b>Laxstjärt.</b> Joist tails let into the sill from above.</figcaption></figure>
+  </div>
+</div></section>
+
+<section class="band" id="output"><div class="wrap two">
+  <div>
+    <h2>Log list and BTLx</h2>
+    <p><b>Log list</b> writes a spreadsheet, and a CSV beside a saved document, with one row per log and purlin: mark (<code>W&lt;wall&gt;-&lt;course&gt;</code>, <code>P&lt;n&gt;</code>), kind, profile, sizes, axis and stock length, the joint at each end, the groove, notches along the log, openings, pieces, and raw and net volume. Then joists, beams, rafters, boards and bucks, and totals per diameter and per section.</p>
+    <p><b>Export BTLx</b> writes a BTLx 2.3.1 file for timber CNC lines, one part per log piece and sawn member. Processings are written only where they rebuild the model exactly; everything else is listed on the part.</p>
+    <p class="note">The files validate against the published schema, and every processing is rebuilt by a reader and compared with the solids. They have not been tried on a machine or in a BTLx viewer.</p>
+  </div>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>In the model</th><th>In BTLx</th></tr></thead>
+    <tbody>
+      <tr><td data-l="Model">Roof cuts of gable logs, plumb cuts of rafters and boards</td><td data-l="BTLx">JackRafterCut</td></tr>
+      <tr><td data-l="Model">Box laps on square logs, purlin necks and their cut-outs, joist and beam housings, sill and head laps, jamb slots</td><td data-l="BTLx">Lap</td></tr>
+      <tr><td data-l="Model">A door through a log</td><td data-l="BTLx">one part per piece</td></tr>
+      <tr><td data-l="Model">Round, D-log, two-sided and hewn sill sections, grooves, saddle cups, Nordic necks and haks, dovetails</td><td data-l="BTLx">listed as not exported</td></tr>
+    </tbody>
+  </table></div>
+</div></section>
+
+<section class="band dark" id="install"><div class="wrap two">
+  <div>
+    <h2>Install and use</h2>
+    <p>Put the repository folder in FreeCAD's <code>Mod</code> directory, then switch to the <b>Knut</b> workbench. Tested on FreeCAD 1.1.4.</p>
+    <pre>git clone https://github.com/sandbranch/FreeCAD-Knut.git</pre>
+    <p>Everything is scriptable too:</p>
+    <pre>from freecad.knut import features
+plan = [(0, 0), (6000, 0), (6000, 4000), (0, 4000)]
+ws = features.make_wall_set(plan, Diameter=250,
+                            CourseHeight=235, LogCount=12)</pre>
+  </div>
+  <div>
+    <h3>Commands</h3>
+    <ul>
+      <li><b>Knut house</b>: a complete small cabin from six answers.</li>
+      <li><b>Log walls</b>: from a selected wire or sketch, open or closed, or a 6 x 4 m rectangle.</li>
+      <li><b>Opening</b>: a door, window or plain opening in the selected wall.</li>
+      <li><b>Sync walls with plan</b>: after adding plan corners or interior walls.</li>
+      <li><b>Log list</b>: the spreadsheet and CSV.</li>
+      <li><b>Export BTLx</b>: on a saved document.</li>
+    </ul>
+    <p class="mute">Files saved by older versions keep their geometry: new properties take the old behaviour when an old file is opened.</p>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap two">
+  <div>
+    <h2>Checked, not assumed</h2>
+    <ul>
+      <li>145 pure tests of the layout, notch planner, roof, members, log list and BTLx, no FreeCAD needed.</li>
+      <li>17 FreeCAD suites: every pair of solids checked for zero common volume, every notched pair for contact, and point probes in the wood.</li>
+      <li>Fixtures saved by older commits are reopened and rebuilt, solid for solid.</li>
+      <li>CI on the official FreeCAD 1.1.4 AppImage: tests and a smoke run on every push, the full suites with screenshots nightly.</li>
+      <li>Every default is either quoted from a source (Björk, Sjömar, Andersson, ILBA, KNL-002, K3-Cottage and more, listed in the README) or marked as chosen.</li>
+    </ul>
+  </div>
+  <div>
+    <h2>Not done yet</h2>
+    <ul>
+      <li>The Norwegian lock (<i>laft med kam og kinninger</i>): dimensioned drawings found and read, not built.</li>
+      <li>Hipped and lean-to roofs: no source found shows how the log walls under them are formed.</li>
+      <li>Notch relief across the cup, log taper and settling of the walls themselves.</li>
+      <li>Skewed dovetail ends stay square, so one corner stands proud of the crossing face.</li>
+      <li>In the Knut house the interior wall does not follow length edits the way the openings do.</li>
+    </ul>
+    <p class="note">No structural check: rafter, joist and board sizes are chosen, not calculated.</p>
+  </div>
+</div></section>
+
+<footer class="band dark"><div class="wrap">
+  <div>
+    <h3>Knut for FreeCAD</h3>
+    <p class="mute">LGPL-2.1-or-later. Source, issues and documentation on <a href="https://github.com/sandbranch/FreeCAD-Knut">GitHub</a>.</p>
+  </div>
+  <div>
+    <h3>The family of workbenches</h3>
+    <ul class="fam mute"><li><a href="https://sandbranch.github.io/FreeCAD-Dome/"><b>Dome</b></a>: geodesic dome frameworks and timber dome houses.</li><li><a href="https://sandbranch.github.io/FreeCAD-Canopy/"><b>Canopy</b></a>: treehouse platforms and tree houses among one to four trees.</li><li><a href="https://sandbranch.github.io/FreeCAD-Mortise/"><b>Mortise</b></a>: timber frames joined with mortise and tenon, joints that follow.</li><li><b>Knut</b>: this site, stacked log walls with corner notches and grooves cut for you.</li><li><a href="https://sandbranch.github.io/FreeCAD-Freehand/"><b>Freehand</b></a>: shape a solid directly: Push/Pull on any face.</li><li><a href="https://sandbranch.github.io/FreeCAD-Formrelax/"><b>Formrelax</b></a>: form finding by dynamic relaxation: chains, cable nets, membranes.</li><li><a href="https://sandbranch.github.io/FreeCAD-Paperfold/"><b>Paperfold</b></a>: FEFCO and ECMA packaging dielines, parametric.</li><li><a href="https://sandbranch.github.io/FreeCAD-Snapcheck/"><b>Snapcheck</b></a>: snap-fit joints checked against plastic strain limits.</li></ul>
+  </div>
+</div></footer>
+</body>
+</html>
